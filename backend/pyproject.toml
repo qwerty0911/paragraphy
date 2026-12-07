@@ -34,3 +34,8 @@ agent = { workspace = true }
 
 [tool.pyrefly]
 project-includes = ["../shared/**/*.py"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]

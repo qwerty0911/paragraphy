@@ -23,10 +23,14 @@ class AnalysisAgentProtocol(
 ): ...
 
 
-class TutorChatAgentProtocol(AgentProtocol[TutorChatInput, TutorChatOutput], Protocol): ...
+class TutorChatAgentProtocol(
+    AgentProtocol[TutorChatInput, TutorChatOutput], Protocol
+): ...
 
 
-class RecommendAgentProtocol(AgentProtocol[RecommendRequest, RecommendResult], Protocol): ...
+class RecommendAgentProtocol(
+    AgentProtocol[RecommendRequest, RecommendResult], Protocol
+): ...
 
 
 class SkillReportAgentProtocol(

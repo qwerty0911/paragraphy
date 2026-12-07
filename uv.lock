@@ -208,6 +208,11 @@ dependencies = [
     { name = "tzdata" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "agent", editable = "agent" },
@@ -219,6 +224,9 @@ requires-dist = [
     { name = "sqlmodel", specifier = ">=0.0.39" },
     { name = "tzdata", specifier = ">=2026.3" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=9.1.1" }]
 
 [[package]]
 name = "backoff"
