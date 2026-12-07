@@ -56,7 +56,7 @@ def _create_chat_model(temperature: float | None = None) -> BaseChatModel:
             "AI_CLOUD_BASE_URL 또는 OPENAI_BASE_URL이 설정되지 않았습니다."
         )
 
-    kwargs: dict[str, object] = {}
+    kwargs: dict[str, object] = {"streaming": settings.ai_cloud_streaming}
     if temperature is not None:
         kwargs["temperature"] = temperature
     if settings.ai_cloud_max_tokens is not None:
