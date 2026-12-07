@@ -1,8 +1,14 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000';
+// 기본값 '/api'는 Vite 프록시를 거쳐 백엔드로 전달된다. 프런트와 API가 같은 주소를
+// 쓰므로 Cloudflare Tunnel 같은 외부 주소 하나로 전체 앱을 열 수 있다.
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
 const WS_BASE_URL = API_BASE_URL.replace(/^http/, 'ws');
 const AUTH_STORAGE_KEY = 'paragraphy.auth';
 
 function getWebSocketBaseUrl() {
+  if (API_BASE_URL.startsWith('/') && typeof window !== 'undefined') {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${protocol}//${window.location.host}${API_BASE_URL}`;
+  }
   if (import.meta.env.DEV && typeof window !== 'undefined') {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${protocol}//${window.location.host}`;
@@ -32,6 +38,17 @@ function storeAuth(auth) {
 
 function clearStoredAuth() {
   getAuthStorage()?.removeItem(AUTH_STORAGE_KEY);
+}
+
+function saveToken(response) {
+  accessToken = response.access_token;
+  const auth = {
+    identifier: response.user_name,
+    token: response.access_token,
+    isGuest: !!response.is_guest,
+  };
+  storeAuth(auth);
+  return auth;
 }
 
 const storedAuth = readStoredAuth();
@@ -171,12 +188,13 @@ function toRubricPayload(rubrics) {
 }
 
 async function request(path, options = {}) {
+  const { skipAuthExpired: _skip, ...fetchOptions } = options;
   const headers = new Headers(options.headers);
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
 
   let response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
+    response = await fetch(`${API_BASE_URL}${path}`, { ...fetchOptions, headers });
   } catch {
     const error = new Error('서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.');
     error.code = 'NETWORK_ERROR';
@@ -184,21 +202,31 @@ async function request(path, options = {}) {
   }
 
   if (!response.ok) {
-    if (response.status === 401) {
+    let detail = null;
+    try {
+      const body = await response.clone().json();
+      if (typeof body?.detail === 'string') detail = body.detail;
+    } catch {
+      // JSON이 아닌 오류 응답은 아래 기본 메시지를 쓴다.
+    }
+    if (response.status === 401 && !options.skipAuthExpired) {
       accessToken = null;
       clearStoredAuth();
       window.dispatchEvent(new Event('paragraphy:auth-expired'));
     }
-    const message =
-      response.status === 401
-        ? '로그인이 만료되었거나 인증이 필요합니다.'
-        : response.status === 403
-          ? '이 요청을 수행할 권한이 없습니다.'
-          : response.status === 404
-            ? '요청한 데이터를 찾을 수 없습니다.'
-            : response.status >= 500
-              ? '서버 오류가 발생했습니다. 잠시 후 다시 시도해주세요.'
-              : '요청을 처리하지 못했습니다. 입력 내용을 확인해주세요.';
+    const message = detail
+      ? detail
+      : response.status === 429
+        ? '요청이 너무 많아요. 잠시 후 다시 시도해주세요.'
+        : response.status === 401
+          ? '로그인이 만료되었거나 인증이 필요합니다.'
+          : response.status === 403
+            ? '이 요청을 수행할 권한이 없습니다.'
+            : response.status === 404
+              ? '요청한 데이터를 찾을 수 없습니다.'
+              : response.status >= 500
+                ? '서버 오류가 발생했습니다. 잠시 후 다시 시도해주세요.'
+                : '요청을 처리하지 못했습니다. 입력 내용을 확인해주세요.';
     const error = new Error(message);
     error.status = response.status;
     throw error;
@@ -222,15 +250,28 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body,
+      skipAuthExpired: true,
     });
-    accessToken = response.access_token;
-    const auth = { identifier: username, token: response.access_token };
-    storeAuth(auth);
-    return auth;
+    return saveToken(response);
+  },
+  async signup(username, password) {
+    const response = await request('/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_name: username, password }),
+      skipAuthExpired: true,
+    });
+    return saveToken(response);
+  },
+  async guestLogin() {
+    const response = await request('/auth/guest', { method: 'POST', skipAuthExpired: true });
+    return saveToken(response);
   },
   getStoredUser() {
     const auth = readStoredAuth();
-    return auth ? { identifier: auth.identifier, token: auth.token } : null;
+    return auth
+      ? { identifier: auth.identifier, token: auth.token, isGuest: !!auth.isGuest }
+      : null;
   },
   async getMyProfile() {
     return request('/auth/me');

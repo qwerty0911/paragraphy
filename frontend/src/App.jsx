@@ -84,9 +84,9 @@ function AppLayout({
             <div className="topbar-meta">논술 채점 · 첨삭</div>
             {user && (
               <div className="topbar-user">
-                <span>{user.identifier}</span>
+                <span>{user.isGuest ? '게스트' : user.identifier}</span>
                 <button className="ghost-btn dark" onClick={logout}>
-                  전환
+                  로그아웃
                 </button>
               </div>
             )}
@@ -196,7 +196,13 @@ function AppLayout({
         </div>
       </div>
       {user && tutorResult && <TutorChatModal session={data.session} result={tutorResult} />}
-      {!user && <LoginModal onLogin={actions.login} />}
+      {!user && (
+        <LoginModal
+          onLogin={actions.login}
+          onSignup={actions.signup}
+          onGuestLogin={actions.guestLogin}
+        />
+      )}
     </>
   );
 }
@@ -295,6 +301,10 @@ function ParagraphyApp() {
     ),
     clear: data.clear,
     login: protect(async ({ username, password }) => setUser(await api.login(username, password))),
+    signup: protect(async ({ username, password }) =>
+      setUser(await api.signup(username, password)),
+    ),
+    guestLogin: protect(async () => setUser(await api.guestLogin())),
   };
 
   return (
