@@ -1,0 +1,41 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: development
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app/backend
+      - ./agent:/app/agent
+      - ./shared:/app/shared
+      - ./db:/app/db
+      - ./essay_problems:/app/essay_problems
+    env_file:
+      - path: ./backend/.env
+        required: false
+      - path: ./agent/.env
+        required: false
+    environment:
+      - PYTHONUNBUFFERED=1
+      - DATABASE_URL=sqlite:////app/db/database.db
+      - PROBLEM_PATH=/app/essay_problems
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: development
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    env_file:
+      - path: ./frontend/.env
+        required: false
+    environment:
+      - VITE_WS_PROXY_TARGET=http://host.containers.internal:8000
+    depends_on:
+      - backend
