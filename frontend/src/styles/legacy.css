@@ -1487,7 +1487,8 @@ textarea {
 .tab-panel.active {
     display: block;
     height: 100%;
-    overflow: hidden;
+    /* 패널보다 내용이 길면 아래가 잘리지 않고 스크롤되게 한다. */
+    overflow-y: auto;
 }
 
 .panel-empty {
@@ -1741,8 +1742,6 @@ textarea {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    max-height: 480px;
-    overflow-y: auto;
 }
 
 .proof-box {
