@@ -6,6 +6,7 @@ from shared.schema.recommend import RecommendRequest, RecommendResult
 from shared.schema.rubric import RubricGenerationRequest
 
 from backend.depends import (
+    AIQuotaDep,
     AnalysisResultDBDep,
     AnalysisSessionDBDep,
     ChatMessageDBDep,
@@ -42,7 +43,7 @@ def get_problem_list(
     return problem_db.get_criteria(user_id, criteria)
 
 
-@router.post("/rubric-gen", response_model=list[RubricDraft])
+@router.post("/rubric-gen", response_model=list[RubricDraft], dependencies=[AIQuotaDep])
 async def generate_rubric(
     request: RubricGenerationRequest,
     user_id: UserUUIDDep,
@@ -55,7 +56,7 @@ async def generate_rubric(
     return rubric_list.rubrics
 
 
-@router.post("/recommend", response_model=RecommendResult)
+@router.post("/recommend", response_model=RecommendResult, dependencies=[AIQuotaDep])
 async def recommend_problems(
     request: RecommendRequest,
     user_id: UserUUIDDep,

@@ -1,5 +1,3 @@
-import base64
-import binascii
 from typing import Annotated
 from uuid import UUID
 
@@ -17,13 +15,16 @@ from fastapi import (
 from pydantic import BaseModel, Field
 from shared.schema.tutor import TutorChatInput, TutorChatOutput
 
+from backend import security
 from backend.depends import (
+    AIQuotaDep,
     AnalysisResultDBDep,
     ChatMessageDBDep,
     ChatSessionDBDep,
     TutorChatAgentDep,
     UserDBDep,
     UserUUIDDep,
+    check_guest_ai_quota,
 )
 from backend.orm.models import AnalysisResults
 from backend.schema.analysis_result.response import (
@@ -121,7 +122,7 @@ def get_result_ranking(
     )
 
 
-@router.post("/{result_id}/chat")
+@router.post("/{result_id}/chat", dependencies=[AIQuotaDep])
 async def chat_with_tutor(
     result_id: UUID,
     message: UserMessage,
@@ -184,9 +185,8 @@ async def retrive_chat(
 #
 # 브라우저는 WebSocket 핸드셰이크에 커스텀 헤더(Authorization)를 실을 수 없으므로,
 # HTTP 라우트가 쓰는 `AuthDep`(OAuth2PasswordBearer, Request 기반)을 그대로 재사용할 수
-# 없다. 대신 로그인 시 발급한 토큰(사용자명을 base64 인코딩한 값)을 쿼리 파라미터로
-# 받아 depends.get_current_user_id와 동일한 로직(디코드 -> 사용자 조회)을 여기서
-# 그대로 수행한다.
+# 없다. 대신 로그인 시 발급한 JWT를 쿼리 파라미터로 받아
+# depends.get_current_user_id와 동일한 로직(서명·만료 검증 -> 사용자 조회)을 수행한다.
 #
 # 메시지 프로토콜 (JSON):
 #   서버 -> 클라이언트: {"type": "ready", "history": [...]}                (연결 직후, 과거 대화 이력)
@@ -207,12 +207,8 @@ async def chat_with_tutor_ws(
 ) -> None:
     await websocket.accept()
 
-    try:
-        user_name = base64.b64decode(token).decode("utf-8")
-    except binascii.Error, UnicodeDecodeError:
-        user = None
-    else:
-        user = user_db.get_name(user_name)
+    user_id = security.decode_access_token(token)
+    user = user_db.get(user_id) if user_id is not None else None
     if user is None:
         await websocket.send_json(
             {"type": "error", "detail": "인증 토큰이 올바르지 않습니다."}
@@ -266,6 +262,11 @@ async def chat_with_tutor_ws(
         while True:
             user_text = await websocket.receive_text()
             if not user_text.strip():
+                continue
+            try:
+                check_guest_ai_quota(user_db, user.id)
+            except HTTPException as exc:
+                await websocket.send_json({"type": "error", "detail": exc.detail})
                 continue
 
             chat_message_db.create(

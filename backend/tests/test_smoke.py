@@ -6,9 +6,7 @@ def test_app_starts_and_serves_openapi(client):
 
 
 def test_problems_are_loaded(client):
-    token = client.post(
-        "/auth/login", data={"username": "smoke-user", "password": "x"}
-    ).json()["access_token"]
+    token = client.post("/auth/guest").json()["access_token"]
     response = client.get("/problems/", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 200
     assert len(response.json()) > 0
