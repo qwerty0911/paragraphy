@@ -56,19 +56,18 @@ def _create_chat_model(temperature: float | None = None) -> BaseChatModel:
             "AI_CLOUD_BASE_URL 또는 OPENAI_BASE_URL이 설정되지 않았습니다."
         )
 
-    if temperature is None:
-        return init_chat_model(
-            model=settings.ai_cloud_model,
-            model_provider="openai",
-            api_key=settings.ai_cloud_api_key,
-            base_url=settings.ai_cloud_base_url,
-        )
+    kwargs: dict[str, object] = {}
+    if temperature is not None:
+        kwargs["temperature"] = temperature
+    if settings.ai_cloud_max_tokens is not None:
+        # langchain-openai는 이 값을 `max_completion_tokens`로 전송한다.
+        kwargs["max_tokens"] = settings.ai_cloud_max_tokens
     return init_chat_model(
         model=settings.ai_cloud_model,
         model_provider="openai",
         api_key=settings.ai_cloud_api_key,
         base_url=settings.ai_cloud_base_url,
-        temperature=temperature,
+        **kwargs,
     )
 
 
