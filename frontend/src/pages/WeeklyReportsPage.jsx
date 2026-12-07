@@ -69,7 +69,7 @@ export default function WeeklyReportsPage({ user, onCreateReport }) {
         <div>
           <p className="page-eyebrow">WEEKLY INSIGHT</p>
           <h1>주간 분석</h1>
-          <p>지난 월요일 정오부터 이번 월요일 정오까지의 채점 결과를 분석합니다.</p>
+          <p>최근 7일 동안의 채점 결과를 분석합니다.</p>
         </div>
         {reports.length > 0 && (
           <button
@@ -114,7 +114,7 @@ export default function WeeklyReportsPage({ user, onCreateReport }) {
       {!reports.length ? (
         <div className="panel-empty weekly-report-empty">
           <p>아직 생성된 주간 분석이 없습니다.</p>
-          <span>완료된 주간에 채점 결과가 있다면 첫 리포트를 만들어 보세요.</span>
+          <span>최근 7일 안에 채점한 답안이 있다면 첫 리포트를 만들어 보세요.</span>
           <button
             className="primary-btn"
             type="button"

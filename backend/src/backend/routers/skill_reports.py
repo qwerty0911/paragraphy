@@ -32,7 +32,7 @@ from backend.schema.skill_report import UserSkillReportPublic
 from backend.services.email import render_weekly_report_html, send_weekly_report_email
 from backend.services.weekly_report import (
     create_weekly_report,
-    latest_completed_weekly_period,
+    recent_weekly_period,
 )
 
 router = APIRouter(prefix="/skill-reports", tags=["skill-reports"])
@@ -164,8 +164,12 @@ async def create_weekly_skill_report(
     report_db: UserSkillReportDBDep,
     agent: SkillReportAgentDep,
 ) -> UserSkillReportPublic:
-    """Create the latest completed Monday-noon-to-Monday-noon report."""
-    period_start, period_end = latest_completed_weekly_period()
+    """지금까지 최근 7일의 채점 결과로 리포트를 만든다.
+
+    정기 발송(매주 월요일 정오)은 스케줄러가 완료된 주간 기준으로 따로 만든다.
+    직접 요청할 때는 이번 주에 채점한 답안도 바로 분석되도록 최근 7일을 쓴다.
+    """
+    period_start, period_end = recent_weekly_period()
     created = await create_weekly_report(
         user_id,
         period_start,
@@ -176,8 +180,11 @@ async def create_weekly_skill_report(
     )
     if created is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="완료된 최근 주간 채점 결과가 없습니다.",
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "최근 7일 동안 채점한 답안이 없어요. "
+                "답안을 채점한 뒤 다시 리포트를 만들어 주세요."
+            ),
         )
     return UserSkillReportPublic.model_validate(created)
 

@@ -1,5 +1,6 @@
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -7,15 +8,17 @@ import pytest
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent
 
+# backend 모듈은 import 시점에 DB 엔진을 만들므로, 어떤 테스트 모듈보다 먼저
+# 임시 SQLite 경로를 환경변수로 지정한다.
+_DB_DIR = Path(tempfile.mkdtemp(prefix="paragraphy-test-"))
+os.environ["DATABASE_URL"] = f"sqlite:///{_DB_DIR / 'test.db'}"
+os.environ.setdefault("PROBLEM_PATH", str(REPO_ROOT / "essay_problems"))
+sys.path.insert(0, str(BACKEND_DIR))
+
 
 @pytest.fixture(scope="session")
-def client(tmp_path_factory):
+def client():
     """Start the real FastAPI app against a throwaway SQLite DB."""
-    db_dir = tmp_path_factory.mktemp("db")
-    os.environ["DATABASE_URL"] = f"sqlite:///{db_dir / 'test.db'}"
-    os.environ.setdefault("PROBLEM_PATH", str(REPO_ROOT / "essay_problems"))
-    sys.path.insert(0, str(BACKEND_DIR))
-
     from fastapi.testclient import TestClient
 
     from server import app
