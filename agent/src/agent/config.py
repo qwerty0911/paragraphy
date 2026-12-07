@@ -26,6 +26,7 @@ class AgentSettings:
     ai_cloud_model: str
     ai_cloud_grading_temperature: float | None
     ai_cloud_grading_replicas: int
+    ai_cloud_max_tokens: int | None
     langfuse_public_key: str | None
     langfuse_secret_key: str | None
     langfuse_base_url: str | None
@@ -63,6 +64,17 @@ def _grading_replicas() -> int:
     return replicas
 
 
+def _max_tokens() -> int | None:
+    """응답 최대 토큰 수. 게이트웨이 기본값(약 2,000)으로는 긴 답안의 채점 JSON이
+    잘려 구조화 출력 파싱이 실패하므로 기본 8192로 명시한다. 0이면 보내지 않는다."""
+    raw = os.getenv("AI_CLOUD_MAX_TOKENS", "8192").strip()
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError("AI_CLOUD_MAX_TOKENS는 정수여야 합니다.") from exc
+    return value if value > 0 else None
+
+
 _model_name = (
     os.getenv("AI_CLOUD_MODEL")
     or os.getenv("OPENAI_MODEL")
@@ -82,6 +94,7 @@ settings = AgentSettings(
     ai_cloud_model=_model_name,
     ai_cloud_grading_temperature=_grading_temperature(_model_name),
     ai_cloud_grading_replicas=_grading_replicas(),
+    ai_cloud_max_tokens=_max_tokens(),
     langfuse_public_key=os.getenv("LANGFUSE_PUBLIC_KEY"),
     langfuse_secret_key=os.getenv("LANGFUSE_SECRET_KEY"),
     langfuse_base_url=os.getenv("LANGFUSE_BASE_URL") or os.getenv("LANGFUSE_HOST"),
