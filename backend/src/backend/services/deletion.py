@@ -32,4 +32,6 @@ def delete_session_cascade(
     user_answer_db: CRUDUserAnswer,
 ):
     for answer in list(session.user_answers):
-        delete_answer_cascade(answer, analysis_result_db, chat_session_db, chat_message_db, user_answer_db)
+        delete_answer_cascade(
+            answer, analysis_result_db, chat_session_db, chat_message_db, user_answer_db
+        )

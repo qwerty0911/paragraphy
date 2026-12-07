@@ -7,8 +7,10 @@ router = APIRouter(
     tags=["webhook"],
 )
 
+
 def run_git_pull():
     subprocess.run(["git", "pull", "origin", "main"], check=True)
+
 
 @router.post("/deploy")
 async def deploy_webhook(background_tasks: BackgroundTasks):
