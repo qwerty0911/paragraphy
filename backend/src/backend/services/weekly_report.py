@@ -47,6 +47,12 @@ def latest_completed_weekly_period(
     return period_end - timedelta(days=7), period_end
 
 
+def recent_weekly_period(now: datetime | None = None) -> tuple[datetime, datetime]:
+    """사용자가 직접 요청할 때 쓰는 '지금까지 최근 7일' 기간."""
+    period_end = _as_kst(now).replace(microsecond=0)
+    return period_end - timedelta(days=7), period_end
+
+
 def next_weekly_report_at(now: datetime | None = None) -> datetime:
     """Return the next Monday at noon in Korea Standard Time."""
     current = _as_kst(now)
