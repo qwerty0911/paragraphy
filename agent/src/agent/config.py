@@ -27,6 +27,7 @@ class AgentSettings:
     ai_cloud_grading_temperature: float | None
     ai_cloud_grading_replicas: int
     ai_cloud_max_tokens: int | None
+    ai_cloud_streaming: bool
     langfuse_public_key: str | None
     langfuse_secret_key: str | None
     langfuse_base_url: str | None
@@ -64,10 +65,26 @@ def _grading_replicas() -> int:
     return replicas
 
 
+def _streaming() -> bool:
+    """LLM 응답을 스트리밍으로 받는다(기본 true).
+
+    Elice 게이트웨이는 비스트리밍 응답을 최대 2,000토큰으로 제한하고, 그보다 큰
+    max_tokens를 보내면 400을 돌려준다. 스트리밍이면 이 제한 없이 끝까지 받는다.
+    LangChain이 청크를 모아 마지막에 한 번 파싱하므로 호출부는 바뀌지 않는다.
+    """
+    return os.getenv("AI_CLOUD_STREAMING", "true").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
+
+
 def _max_tokens() -> int | None:
     """응답 최대 토큰 수. 게이트웨이 기본값(약 2,000)으로는 긴 답안의 채점 JSON이
     잘려 구조화 출력 파싱이 실패하므로 기본 8192로 명시한다. 0이면 보내지 않는다."""
-    raw = os.getenv("AI_CLOUD_MAX_TOKENS", "8192").strip()
+    # 스트리밍을 끄면 게이트웨이 비스트리밍 한도(2,000)에 맞춘다.
+    default = "8192" if _streaming() else "2000"
+    raw = os.getenv("AI_CLOUD_MAX_TOKENS", default).strip()
     try:
         value = int(raw)
     except ValueError as exc:
@@ -95,6 +112,7 @@ settings = AgentSettings(
     ai_cloud_grading_temperature=_grading_temperature(_model_name),
     ai_cloud_grading_replicas=_grading_replicas(),
     ai_cloud_max_tokens=_max_tokens(),
+    ai_cloud_streaming=_streaming(),
     langfuse_public_key=os.getenv("LANGFUSE_PUBLIC_KEY"),
     langfuse_secret_key=os.getenv("LANGFUSE_SECRET_KEY"),
     langfuse_base_url=os.getenv("LANGFUSE_BASE_URL") or os.getenv("LANGFUSE_HOST"),
