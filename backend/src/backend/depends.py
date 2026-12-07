@@ -1,4 +1,3 @@
-import base64
 from typing import Annotated
 from uuid import UUID
 
@@ -19,6 +18,7 @@ from shared.protocol import (
     TutorChatAgentProtocol,
 )
 
+from backend import security
 from backend.orm.crud import (
     CRUDAnalysisResult,
     CRUDAnalysisSession,
@@ -47,17 +47,53 @@ ChatMessageDBDep = Annotated[CRUDChatMessage, Depends()]
 CoachMessageDBDep = Annotated[CRUDCoachMessage, Depends()]
 
 
-def get_current_user_id(user_db: UserDBDep, token: AuthDep):
-    name = base64.b64decode(token).decode("utf-8")
-    user_db_obj = user_db.get_name(name)
-    if user_db_obj is None:
+def get_current_user_id(user_db: UserDBDep, token: AuthDep) -> UUID:
+    user_id = security.decode_access_token(token)
+    user = user_db.get(user_id) if user_id is not None else None
+    if user is None:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="username not exists in db"
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="로그인이 만료되었거나 올바르지 않은 토큰입니다.",
+            headers={"WWW-Authenticate": "Bearer"},
         )
-    return user_db_obj.id
+    return user.id
 
 
 UserUUIDDep = Annotated[UUID, Depends(get_current_user_id)]
+
+
+def check_guest_ai_quota(user_db: CRUDUser, user_id: UUID) -> None:
+    """게스트 계정이면 AI 호출 횟수를 하나 차감하고, 한도를 넘으면 429를 낸다."""
+    user = user_db.get(user_id)
+    if user is None or not user.is_guest:
+        return
+    if not security.guest_ai_limiter.hit(str(user_id)):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                f"게스트는 AI 기능을 하루 {security.GUEST_AI_DAILY_LIMIT}회까지 "
+                "사용할 수 있어요. 회원가입하면 계속 이용할 수 있어요."
+            ),
+        )
+
+
+def require_ai_quota(user_db: UserDBDep, user_id: UserUUIDDep) -> None:
+    check_guest_ai_quota(user_db, user_id)
+
+
+AIQuotaDep = Depends(require_ai_quota)
+
+
+def require_member(user_db: UserDBDep, user_id: UserUUIDDep) -> None:
+    user = user_db.get(user_id)
+    if user is not None and user.is_guest:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="게스트 계정은 사용할 수 없는 기능이에요. 회원가입 후 이용해 주세요.",
+        )
+
+
+MemberOnlyDep = Depends(require_member)
 
 
 def get_rubric_agent() -> RubricAgentProtocol:

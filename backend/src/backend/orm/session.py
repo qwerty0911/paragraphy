@@ -56,6 +56,16 @@ def _migrate_sqlite_user_columns() -> None:
             connection.exec_driver_sql(
                 "ALTER TABLE users ADD COLUMN email VARCHAR(320)"
             )
+    if "password_hash" not in columns:
+        with db_engine.begin() as connection:
+            connection.exec_driver_sql(
+                "ALTER TABLE users ADD COLUMN password_hash VARCHAR(255)"
+            )
+    if "is_guest" not in columns:
+        with db_engine.begin() as connection:
+            connection.exec_driver_sql(
+                "ALTER TABLE users ADD COLUMN is_guest BOOLEAN NOT NULL DEFAULT 0"
+            )
 
 
 def _ensure_analysis_session_index() -> None:

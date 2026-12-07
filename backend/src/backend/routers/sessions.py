@@ -9,6 +9,7 @@ from shared.schema.analysis import AnalysisRequest
 from sqlalchemy.exc import IntegrityError
 
 from backend.depends import (
+    AIQuotaDep,
     AnalysisAgentDep,
     AnalysisResultDBDep,
     AnalysisSessionDBDep,
@@ -218,7 +219,7 @@ def delete_session(
     analysis_session_db.delete(session_id)
 
 
-@router.get("/{session_id}/answers/{answer_id}/grading")
+@router.get("/{session_id}/answers/{answer_id}/grading", dependencies=[AIQuotaDep])
 async def analysis_answer(
     session_id: UUID,
     answer_id: UUID,

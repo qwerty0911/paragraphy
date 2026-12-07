@@ -67,6 +67,9 @@ class UserBase(SQLModel):
 
 class Users(UserBase, TimeStampMixin, table=True):
     id: UUID = Field(default_factory=uuid4, primary_key=True)
+    # argon2 해시. 비밀번호 도입 전에 만들어진 계정은 None이며 로그인할 수 없다.
+    password_hash: str | None = Field(default=None, max_length=255)
+    is_guest: bool = Field(default=False)
 
     analysis_sessions: list["AnalysisSessions"] = Relationship(back_populates="user")
     problems: list["Problems"] = Relationship(back_populates="user")

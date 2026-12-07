@@ -21,8 +21,33 @@ export default defineConfig(({ mode }) => {
       watch: {
         usePolling: true,
       },
-      allowedHosts: env.VITE_ALLOWED_HOSTS ? env.VITE_ALLOWED_HOSTS.split(',') : [],
+      // Cloudflare Quick Tunnel(*.trycloudflare.com)로 외부 공개할 수 있게 허용한다.
+      allowedHosts: [
+        '.trycloudflare.com',
+        ...(env.VITE_ALLOWED_HOSTS
+          ? env.VITE_ALLOWED_HOSTS.split(',')
+              .map((host) =>
+                host
+                  .trim()
+                  .replace(/^https?:\/\//, '')
+                  .replace(/[:/].*$/, ''),
+              )
+              .filter(Boolean)
+          : []),
+      ],
       proxy: {
+        // 브라우저는 /api/* 로만 요청하고, Vite가 백엔드로 넘긴다(WebSocket 포함).
+        '/api': {
+          target: backendTarget,
+          changeOrigin: true,
+          ws: true,
+          rewrite: (path) => `${backendPath}${path.replace(/^\/api/, '')}`,
+          configure(proxy) {
+            proxy.on('proxyReqWs', (proxyReq) => {
+              proxyReq.removeHeader('origin');
+            });
+          },
+        },
         '/results': {
           target: backendTarget,
           changeOrigin: true,
