@@ -1,6 +1,7 @@
 """SMTP delivery and HTML rendering for weekly skill reports."""
 
 import html
+import logging
 import os
 import smtplib
 from datetime import datetime
@@ -14,6 +15,8 @@ from sqlmodel import Session
 from backend.orm.crud import CRUDCoachMessage
 from backend.orm.models import CoachMessageStatus, UserSkillReports
 from backend.orm.session import db_engine
+
+logger = logging.getLogger("uvicorn.error")
 
 
 def render_weekly_report_html(report: UserSkillReports) -> str:
@@ -76,6 +79,12 @@ def _deliver_email(recipient: str, title: str, content: str) -> None:
         "이번 주 논술 리포트는 HTML 메일을 지원하는 환경에서 확인해 주세요."
     )
     message.add_alternative(content, subtype="html")
+    # 465는 처음부터 SSL로 연결하는 포트라 STARTTLS(587)와 방식이 다르다.
+    if port == 465:
+        with smtplib.SMTP_SSL(host, port, timeout=20) as smtp:
+            smtp.login(username, password)
+            smtp.send_message(message)
+        return
     with smtplib.SMTP(host, port, timeout=20) as smtp:
         if use_tls:
             smtp.starttls()
@@ -93,6 +102,9 @@ def send_weekly_report_email(message_id: UUID) -> None:
         try:
             _deliver_email(message.recipient_email, message.title, message.content)
         except OSError, RuntimeError, ValueError, smtplib.SMTPException:
+            # 실패 이유가 남지 않으면 원인을 알 수 없으므로 로그로 남긴다.
+            logger.exception("주간 리포트 메일 발송 실패 (message_id=%s)", message_id)
             message_db.mark_failed(message_id)
         else:
+            logger.info("주간 리포트 메일 발송 완료 (message_id=%s)", message_id)
             message_db.mark_sent(message_id, datetime.now(tz=ZoneInfo("Asia/Seoul")))
