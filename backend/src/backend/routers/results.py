@@ -184,7 +184,7 @@ async def retrive_chat(
 # WS /results/{result_id}/chat/ws — 스트리밍 + 가드레일이 적용된 Tutor Chat.
 #
 # 브라우저는 WebSocket 핸드셰이크에 커스텀 헤더(Authorization)를 실을 수 없으므로,
-# HTTP 라우트가 쓰는 `AuthDep`(OAuth2PasswordBearer, Request 기반)을 그대로 재사용할 수
+# HTTP 라우트가 쓰는 `AuthDep`(HTTPBearer, Request 기반)을 그대로 재사용할 수
 # 없다. 대신 로그인 시 발급한 JWT를 쿼리 파라미터로 받아
 # depends.get_current_user_id와 동일한 로직(서명·만료 검증 -> 사용자 조회)을 수행한다.
 #

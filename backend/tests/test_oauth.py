@@ -105,15 +105,15 @@ def test_state_mismatch_or_missing_cookie_is_rejected(client, monkeypatch):
 
 
 def test_username_collision_gets_suffix(client, monkeypatch):
-    client.post(
-        "/auth/signup", json={"user_name": "taken", "password": "correct-horse-1"}
-    )
-    _fake_profile(monkeypatch, oauth.OAuthProfile("google", "sub-t", None, "taken"))
-
-    query, cookie = _start_login(client)
-    result = _callback(client, query["state"][0], cookie)
-    token = client.post("/auth/oauth/exchange", json={"code": result["code"][0]})
-    assert token.json()["user_name"].startswith("taken-")
+    names = []
+    for sub in ("sub-t1", "sub-t2"):
+        _fake_profile(monkeypatch, oauth.OAuthProfile("google", sub, None, "taken"))
+        query, cookie = _start_login(client)
+        result = _callback(client, query["state"][0], cookie)
+        token = client.post("/auth/oauth/exchange", json={"code": result["code"][0]})
+        names.append(token.json()["user_name"])
+    assert names[0] == "taken"
+    assert names[1].startswith("taken-")
 
 
 def test_provider_cancel_redirects_with_error(client):

@@ -1,6 +1,6 @@
 """인증과 남용 방지에 쓰이는 공용 도구.
 
-- 비밀번호: pwdlib의 권장 설정(argon2id)으로 해시한다.
+- 로그인 수단: Google OAuth(backend.oauth)와 게스트 계정. 비밀번호는 저장하지 않는다.
 - 토큰: HS256 서명 JWT. `sub`에는 사용자 UUID를 담는다.
 - 속도 제한: 단일 프로세스(uvicorn --workers 1) 기준의 메모리 슬라이딩 윈도.
 """
@@ -17,7 +17,6 @@ from uuid import UUID
 import jwt
 from fastapi import Request
 from jwt.exceptions import InvalidTokenError
-from pwdlib import PasswordHash
 
 logger = logging.getLogger(__name__)
 
@@ -37,22 +36,6 @@ def _load_secret_key() -> str:
 
 SECRET_KEY = _load_secret_key()
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "720"))
-
-password_hash = PasswordHash.recommended()
-# 존재하지 않는 사용자로 로그인할 때도 같은 시간만큼 해시를 검증해
-# 응답 시간 차이로 아이디 존재 여부가 드러나지 않게 한다.
-_DUMMY_HASH = password_hash.hash("paragraphy-dummy-password")
-
-
-def hash_password(password: str) -> str:
-    return password_hash.hash(password)
-
-
-def verify_password(password: str, hashed: str | None) -> bool:
-    if hashed is None:
-        password_hash.verify(password, _DUMMY_HASH)
-        return False
-    return password_hash.verify(password, hashed)
 
 
 def create_access_token(user_id: UUID, *, is_guest: bool = False) -> str:
@@ -109,9 +92,9 @@ def _env_int(name: str, default: int) -> int:
 
 GUEST_AI_DAILY_LIMIT = _env_int("GUEST_AI_DAILY_LIMIT", 15)
 
-# 같은 IP에서 로그인 시도는 분당 10회까지(무차별 대입 방지).
+# 같은 IP에서 Google 로그인 시작은 분당 10회까지.
 login_limiter = RateLimiter(limit=10, window_seconds=60)
-# 회원가입·게스트 계정 생성은 IP당 시간당 10개까지.
+# 새 계정(게스트·Google 첫 로그인) 생성은 IP당 시간당 10개까지.
 signup_limiter = RateLimiter(limit=10, window_seconds=3600)
 # 게스트의 AI 호출(채점, 튜터 대화, 문제 추천 등)은 계정당 24시간에 N회까지.
 guest_ai_limiter = RateLimiter(limit=GUEST_AI_DAILY_LIMIT, window_seconds=86400)

@@ -67,7 +67,8 @@ class UserBase(SQLModel):
 
 class Users(UserBase, TimeStampMixin, table=True):
     id: UUID = Field(default_factory=uuid4, primary_key=True)
-    # argon2 해시. 비밀번호 도입 전에 만들어진 계정은 None이며 로그인할 수 없다.
+    # 예전 아이디/비밀번호 가입 방식의 argon2 해시. 지금은 Google/게스트 로그인만 쓰므로
+    # 읽지 않지만, 기존 DB와의 호환을 위해 컬럼은 남겨 둔다.
     password_hash: str | None = Field(default=None, max_length=255)
     is_guest: bool = Field(default=False)
 

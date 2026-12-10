@@ -1,11 +1,10 @@
 import re
 import secrets
 from email.utils import parseaddr
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
-from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
 from sqlmodel import select
 
@@ -20,19 +19,12 @@ router = APIRouter(
     tags=["auth"],
 )
 
-USERNAME_PATTERN = re.compile(r"^[0-9A-Za-z가-힣_.-]{2,30}$")
-
 
 class Token(BaseModel):
     access_token: str
     token_type: Literal["bearer"]
     user_name: str
     is_guest: bool
-
-
-class SignupRequest(BaseModel):
-    user_name: str = Field(min_length=2, max_length=30)
-    password: str = Field(min_length=8, max_length=128)
 
 
 def _issue_token(user: Users) -> Token:
@@ -56,53 +48,6 @@ def _save(user_db: UserDBDep, user: Users) -> Users:
     user_db.session.commit()
     user_db.session.refresh(user)
     return user
-
-
-@router.post("/signup", status_code=status.HTTP_201_CREATED)
-def signup(payload: SignupRequest, request: Request, user_db: UserDBDep) -> Token:
-    if not security.signup_limiter.hit(security.client_ip(request)):
-        raise _too_many_requests()
-
-    user_name = payload.user_name.strip()
-    if not USERNAME_PATTERN.fullmatch(user_name) or user_name.startswith("guest-"):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="아이디는 2~30자의 한글, 영문, 숫자, _ . - 만 쓸 수 있어요.",
-        )
-    if user_db.get_name(user_name) is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="이미 사용 중인 아이디예요.",
-        )
-
-    user = _save(
-        user_db,
-        Users(
-            user_name=user_name,
-            password_hash=security.hash_password(payload.password),
-        ),
-    )
-    return _issue_token(user)
-
-
-@router.post("/login")
-def login(
-    payload: Annotated[OAuth2PasswordRequestForm, Depends()],
-    request: Request,
-    user_db: UserDBDep,
-) -> Token:
-    if not security.login_limiter.hit(security.client_ip(request)):
-        raise _too_many_requests()
-
-    user = user_db.get_name(payload.username.strip())
-    hashed = user.password_hash if user is not None and not user.is_guest else None
-    if not security.verify_password(payload.password, hashed):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="아이디 또는 비밀번호가 올바르지 않아요.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return _issue_token(user)
 
 
 @router.post("/guest", status_code=status.HTTP_201_CREATED)
@@ -152,7 +97,7 @@ def _find_or_create_oauth_user(
         if user is not None:
             return user
 
-    # 새 소셜 계정은 회원가입과 같은 IP 제한을 받는다.
+    # 새 Google 계정 생성은 게스트 계정 생성과 같은 IP 제한을 받는다.
     if not security.signup_limiter.hit(security.client_ip(request)):
         raise oauth.OAuthError("rate_limited")
 

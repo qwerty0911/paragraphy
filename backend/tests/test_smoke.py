@@ -2,7 +2,8 @@ def test_app_starts_and_serves_openapi(client):
     response = client.get("/openapi.json")
     assert response.status_code == 200
     paths = response.json()["paths"]
-    assert "/auth/login" in paths
+    assert "/auth/guest" in paths
+    assert "/auth/oauth/exchange" in paths
 
 
 def test_problems_are_loaded(client):

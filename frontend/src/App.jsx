@@ -212,13 +212,7 @@ function AppLayout({
         </div>
       </div>
       {user && tutorResult && <TutorChatModal session={data.session} result={tutorResult} />}
-      {!user && (
-        <LoginModal
-          onLogin={actions.login}
-          onSignup={actions.signup}
-          onGuestLogin={actions.guestLogin}
-        />
-      )}
+      {!user && <LoginModal onGuestLogin={actions.guestLogin} />}
     </>
   );
 }
@@ -316,10 +310,6 @@ function ParagraphyApp() {
       protect(api.generateProblemFromReport),
     ),
     clear: data.clear,
-    login: protect(async ({ username, password }) => setUser(await api.login(username, password))),
-    signup: protect(async ({ username, password }) =>
-      setUser(await api.signup(username, password)),
-    ),
     guestLogin: protect(async () => setUser(await api.guestLogin())),
   };
 

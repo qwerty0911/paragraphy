@@ -244,25 +244,6 @@ async function request(path, options = {}) {
 }
 
 export const api = {
-  async login(username, password) {
-    const body = new URLSearchParams({ username, password });
-    const response = await request('/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body,
-      skipAuthExpired: true,
-    });
-    return saveToken(response);
-  },
-  async signup(username, password) {
-    const response = await request('/auth/signup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_name: username, password }),
-      skipAuthExpired: true,
-    });
-    return saveToken(response);
-  },
   async guestLogin() {
     const response = await request('/auth/guest', { method: 'POST', skipAuthExpired: true });
     return saveToken(response);

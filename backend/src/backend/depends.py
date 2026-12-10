@@ -9,7 +9,7 @@ from agent import (
     TutorChatAgent,
 )
 from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from shared.protocol import (
     AnalysisAgentProtocol,
     RecommendAgentProtocol,
@@ -32,9 +32,23 @@ from backend.orm.crud import (
     CRUDUserSkillReport,
 )
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
+bearer_scheme = HTTPBearer(auto_error=False)
 
-AuthDep = Annotated[str, Depends(oauth2_scheme)]
+
+def get_bearer_token(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+) -> str:
+    """`Authorization: Bearer <JWT>` 헤더의 토큰. 없으면 401."""
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="로그인이 필요합니다.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return credentials.credentials
+
+
+AuthDep = Annotated[str, Depends(get_bearer_token)]
 UserDBDep = Annotated[CRUDUser, Depends()]
 ProblemDBDep = Annotated[CRUDProblem, Depends()]
 AnalysisSessionDBDep = Annotated[CRUDAnalysisSession, Depends()]
@@ -72,7 +86,7 @@ def check_guest_ai_quota(user_db: CRUDUser, user_id: UUID) -> None:
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=(
                 f"게스트는 AI 기능을 하루 {security.GUEST_AI_DAILY_LIMIT}회까지 "
-                "사용할 수 있어요. 회원가입하면 계속 이용할 수 있어요."
+                "사용할 수 있어요. Google로 로그인하면 계속 이용할 수 있어요."
             ),
         )
 
@@ -89,7 +103,7 @@ def require_member(user_db: UserDBDep, user_id: UserUUIDDep) -> None:
     if user is not None and user.is_guest:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="게스트 계정은 사용할 수 없는 기능이에요. 회원가입 후 이용해 주세요.",
+            detail="게스트 계정은 사용할 수 없는 기능이에요. Google로 로그인한 뒤 이용해 주세요.",
         )
 
 
