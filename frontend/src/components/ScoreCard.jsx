@@ -1,86 +1,124 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { formatCreatedAt } from '../utils/formatters';
+import { formatDelta, scoreLevel } from '../utils/score';
 
-export default function ScoreCard({ result }) {
-  const pct = Math.round((result.score / result.totalMax) * 100);
+// 가장 낮은 점수 항목을 처음부터 펼쳐 두어 어디서 감점됐는지 바로 보이게 한다.
+function lowestIndex(scores) {
+  let lowest = -1;
+  scores.forEach((item, index) => {
+    if (
+      lowest === -1 ||
+      item.value / item.maxScore < scores[lowest].value / scores[lowest].maxScore
+    ) {
+      lowest = index;
+    }
+  });
+  return lowest;
+}
+
+export default function ScoreCard({ result, previousResult = null }) {
   const [ranking, setRanking] = useState(null);
   const [rankingLoading, setRankingLoading] = useState(false);
+  const [openIndex, setOpenIndex] = useState(() => lowestIndex(result.scores));
+
+  useEffect(() => {
+    setOpenIndex(lowestIndex(result.scores));
+  }, [result?.id]);
 
   useEffect(() => {
     if (!result?.id) return undefined;
     let cancelled = false;
     setRanking(null);
     setRankingLoading(true);
-    api.getRanking(result.id)
+    api
+      .getRanking(result.id)
       .then((data) => !cancelled && setRanking(data))
       .catch(() => !cancelled && setRanking(null))
       .finally(() => !cancelled && setRankingLoading(false));
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [result?.id]);
+
+  const delta = previousResult ? result.score - previousResult.score : null;
 
   return (
     <div className="score-card">
-      <div className="score-ring-wrap">
-        <div className="score-ring" style={{ '--score': pct }}>
-          <div className="score-inner">
-            <span className="score-number">{result.score}</span>
-            <span className="score-divider">/ {result.totalMax}</span>
-          </div>
+      <div className="score-summary">
+        <div className="score-total">
+          <strong>{result.score}</strong>
+          <span>/ {result.totalMax}</span>
         </div>
-        <div className="score-text">
-          <div className="score-heading">
-            <div className="score-title">항목별 채점 결과</div>
-            {rankingLoading && <span className="ranking-status">순위 계산 중</span>}
-            {ranking && (
-              <span className="ranking-badge" title={`같은 문제의 풀이 ${ranking.attempt_count}개 기준`}>
-                전체 {ranking.attempt_count}개 풀이 중 {ranking.rank}위
-              </span>
-            )}
-          </div>
-          <div className="score-sub">각 평가 항목의 근거와 개선 방향을 확인해 보세요.</div>
+        <div className="score-summary-meta">
+          {delta === null ? (
+            <span className="badge">첫 채점</span>
+          ) : (
+            <span className={`badge ${delta > 0 ? 'badge-up' : delta < 0 ? 'badge-down' : ''}`}>
+              이전 답안보다 {formatDelta(delta)}점
+            </span>
+          )}
+          {rankingLoading && <span className="score-summary-sub">순위 계산 중</span>}
+          {ranking && (
+            <span
+              className="score-summary-sub"
+              title={`같은 문제의 풀이 ${ranking.attempt_count}개 기준`}
+            >
+              같은 문제 풀이 {ranking.attempt_count}개 중 {ranking.rank}위
+            </span>
+          )}
           {result.createdAt && (
-            <div className="score-created-at">채점 요청 시각 · {formatCreatedAt(result.createdAt)}</div>
+            <span className="score-summary-sub">채점 {formatCreatedAt(result.createdAt)}</span>
           )}
         </div>
       </div>
-      <div className="criteria-list">
-        {result.scores.map((item) => (
-          <div className="criteria-item" key={item.label}>
-            <div className="criteria-row">
-              <span className="criteria-label">{item.label}</span>
-              <span className="criteria-score">
-                {item.value} / {item.maxScore}
-              </span>
-            </div>
-            <div className="bar">
-              <span style={{ width: `${(item.value / item.maxScore) * 100}%` }} />
-            </div>
-            {(item.rationale || item.improvement) && (
-              <div className="criteria-feedback">
-                {item.rationale && (
-                  <p>
-                    <strong>평가</strong>
-                    {item.rationale}
-                  </p>
-                )}
-                {item.improvement && (
-                  <p>
-                    <strong>개선 제안</strong>
-                    {item.improvement}
-                  </p>
-                )}
+      {result.commentary && <p className="overall-comment">{result.commentary}</p>}
+
+      <ul className="criteria-list">
+        {result.scores.map((item, index) => {
+          const level = scoreLevel(item.value, item.maxScore);
+          const open = openIndex === index;
+          const hasFeedback = Boolean(item.rationale || item.improvement);
+          const panelId = `criteria-panel-${index}`;
+          return (
+            <li className={`criteria-item ${open ? 'open' : ''}`} key={item.label}>
+              <button
+                type="button"
+                className="criteria-toggle"
+                onClick={() => setOpenIndex(open ? -1 : index)}
+                aria-expanded={open}
+                aria-controls={panelId}
+                disabled={!hasFeedback}
+              >
+                <span className="criteria-label">{item.label}</span>
+                <span className={`criteria-score level-${level}`}>
+                  {item.value} / {item.maxScore}
+                </span>
+                {hasFeedback && <span className="criteria-chevron" aria-hidden="true" />}
+              </button>
+              <div className={`bar level-${level}`} aria-hidden="true">
+                <span style={{ width: `${(item.value / item.maxScore) * 100}%` }} />
               </div>
-            )}
-          </div>
-        ))}
-      </div>
-      {result.commentary && (
-        <div className="checklist-box">
-          <div className="checklist-title">종합 코멘트</div>
-          <p className="overall-comment">{result.commentary}</p>
-        </div>
-      )}
+              {open && hasFeedback && (
+                <div className="criteria-feedback" id={panelId}>
+                  {item.rationale && (
+                    <p>
+                      <strong>평가</strong>
+                      {item.rationale}
+                    </p>
+                  )}
+                  {item.improvement && (
+                    <p className="criteria-improve">
+                      <strong>개선 제안</strong>
+                      {item.improvement}
+                    </p>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

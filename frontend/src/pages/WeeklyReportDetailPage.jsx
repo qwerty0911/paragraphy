@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client';
+import { scoreLevel } from '../utils/score';
 
 const labels = {
   claim: '주장',
@@ -22,12 +23,19 @@ export default function WeeklyReportDetailPage({ user, onRefreshProblems, onGene
 
   useEffect(() => {
     if (!user) return;
-    api.getSkillReport(reportId).then(setReport).catch((err) => setError(err.message));
+    api
+      .getSkillReport(reportId)
+      .then(setReport)
+      .catch((err) => setError(err.message));
   }, [user, reportId]);
 
   if (error) return <div className="panel-empty">{error}</div>;
   if (!report) return <div className="panel-empty">주간 리포트를 불러오는 중입니다.</div>;
 
+  const weakest = report.skill_scores.reduce(
+    (low, score) => (!low || score.score < low.score ? score : low),
+    null,
+  );
   const start = new Date(report.period_start);
   const end = new Date(report.period_end);
   const sendEmail = async (event) => {
@@ -57,12 +65,19 @@ export default function WeeklyReportDetailPage({ user, onRefreshProblems, onGene
   };
   return (
     <section className="weekly-report-page weekly-report-detail">
-      <button type="button" className="ghost-btn" onClick={() => navigate('/weekly-reports')}>← 주간 분석 목록</button>
+      <button type="button" className="back-link" onClick={() => navigate('/weekly-reports')}>
+        ← 주간 분석 목록
+      </button>
       <header className="weekly-report-header">
         <div>
-          <p className="page-eyebrow">{start.getFullYear()}년 {start.getMonth() + 1}월 {Math.ceil(start.getDate() / 7)}주차</p>
+          <p className="page-eyebrow">
+            {start.getFullYear()}년 {start.getMonth() + 1}월 {Math.ceil(start.getDate() / 7)}주차
+          </p>
           <h1>주간 학습 리포트</h1>
-          <p>{start.toLocaleDateString('ko-KR')} ~ {end.toLocaleDateString('ko-KR')} · {report.review_count}문제 풀이</p>
+          <p>
+            {start.toLocaleDateString('ko-KR')} ~ {end.toLocaleDateString('ko-KR')} ·{' '}
+            {report.review_count}문제 풀이
+          </p>
         </div>
         <form className="weekly-email-form" onSubmit={sendEmail}>
           <label htmlFor="weekly-report-email">리포트 메일 받기</label>
@@ -82,26 +97,70 @@ export default function WeeklyReportDetailPage({ user, onRefreshProblems, onGene
           {mailStatus && <p role="status">{mailStatus}</p>}
         </form>
       </header>
-      <section className="weekly-problem-cta">
-        <div><strong>취약 영역 보완 문제</strong><p>이 리포트의 가장 낮은 역량을 집중적으로 연습할 새 문제를 만듭니다.</p></div>
-        <button className="primary-btn" type="button" onClick={generateProblem} disabled={generatingProblem}>
-          {generatingProblem ? '문제 생성 중...' : '맞춤 문제 만들기'}
-        </button>
-      </section>
+      <div className="weekly-overview">
+        <section className="weekly-skill-bars" aria-label="역량별 점수">
+          <h2>역량별 점수</h2>
+          <ul>
+            {report.skill_scores.map((score) => {
+              const level = scoreLevel(score.score, 5);
+              const weak = weakest && score.key === weakest.key;
+              return (
+                <li key={score.key} className={weak ? 'weak' : ''}>
+                  <div className="criteria-row">
+                    <span>
+                      {labels[score.key] ?? score.key}
+                      {weak && <span className="weak-flag">보완 필요</span>}
+                    </span>
+                    <strong className={`level-${level}`}>{score.score} / 5</strong>
+                  </div>
+                  <div className={`bar level-${level}`} aria-hidden="true">
+                    <span style={{ width: `${(score.score / 5) * 100}%` }} />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+        <section className="weekly-problem-cta">
+          <span className="weekly-cta-eyebrow">이번 주 가장 약한 역량</span>
+          <strong className="weekly-cta-title">
+            {weakest ? (labels[weakest.key] ?? weakest.key) : '취약 영역'}
+          </strong>
+          <p>{weakest?.improvement || '가장 낮은 역량을 집중적으로 연습할 새 문제를 만들어요.'}</p>
+          <button type="button" onClick={generateProblem} disabled={generatingProblem}>
+            {generatingProblem ? '문제 만드는 중...' : '이 역량 연습 문제 만들기'}
+          </button>
+        </section>
+      </div>
       <div className="skill-score-grid">
         {report.skill_scores.map((score) => (
           <article className="skill-score-card" key={score.key}>
-            <div className="skill-score-card-head"><span>{labels[score.key] ?? score.key}</span><strong>{score.score}<small>/5</small></strong></div>
+            <div className="skill-score-card-head">
+              <span>{labels[score.key] ?? score.key}</span>
+              <strong>
+                {score.score}
+                <small>/5</small>
+              </strong>
+            </div>
             <p>{score.rationale}</p>
-            <div><b>개선 방향</b>{score.improvement}</div>
+            <div>
+              <b>개선 방향</b>
+              {score.improvement}
+            </div>
           </article>
         ))}
       </div>
       <section className="weekly-summary-card">
-        <h2>종합 코멘트</h2><p>{report.overall_skill_comment}</p>
-        <h2>다음 학습 목표</h2><p>{report.next_learning_goal}</p>
+        <h2>종합 코멘트</h2>
+        <p>{report.overall_skill_comment}</p>
+        <h2>다음 학습 목표</h2>
+        <p>{report.next_learning_goal}</p>
         <h2>이번 주 실천하기</h2>
-        <ul>{report.recommended_actions.map((action) => <li key={action}>{action}</li>)}</ul>
+        <ul>
+          {report.recommended_actions.map((action) => (
+            <li key={action}>{action}</li>
+          ))}
+        </ul>
       </section>
     </section>
   );

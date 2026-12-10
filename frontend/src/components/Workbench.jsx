@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AnnotatedAnswer from './AnnotatedAnswer';
+import EmptyState from './EmptyState';
 import ResultPanel from './ResultPanel';
 import RubricModal from './RubricModal';
 
@@ -43,6 +44,10 @@ export default function Workbench({
   const startedNewRoundRef = useRef(false);
   const latestResult = resultOverride === undefined ? session?.results.at(-1) : resultOverride;
   const result = mode === 'new' ? null : latestResult;
+  const resultIndex = result
+    ? (session?.results ?? []).findIndex((item) => item.id === result.id)
+    : -1;
+  const previousResult = resultIndex > 0 ? session.results[resultIndex - 1] : null;
   const editable = mode !== 'view';
   const pendingNewRound = mode === 'new';
   const keepHistoryLayout = historyLayout || readOnly;
@@ -72,12 +77,12 @@ export default function Workbench({
   }, [mode, onNewAnswerStateChange]);
   if (!problem)
     return (
-      <div className="empty-state">
-        <div className="label-title">먼저 문제를 선택해주세요</div>
-        <div className="label-sub">
-          왼쪽 메뉴의 문제 선택 또는 문제 직접 입력에서 시작할 수 있습니다.
-        </div>
-      </div>
+      <EmptyState
+        title="먼저 문제를 골라 주세요"
+        description="등록된 문제를 고르거나 직접 문제를 입력하면 여기에서 답안을 쓸 수 있어요."
+        actionLabel="문제 고르러 가기"
+        onAction={() => navigate('/problems')}
+      />
     );
   const startNewAnswer = () => {
     if (onNewAnswer) {
@@ -210,7 +215,7 @@ export default function Workbench({
         {editable ? (
           <div className="answer-actions">
             <span className="save-status">{saved}</span>
-            <button className="primary-btn" onClick={save}>
+            <button className="ghost-btn" onClick={save}>
               임시 저장
             </button>
             <button className="primary-btn" disabled={grading || !answer.trim()} onClick={grade}>
@@ -223,7 +228,7 @@ export default function Workbench({
             <button className="primary-btn" onClick={startNewAnswer}>
               새로 풀기
             </button>
-            <button className="primary-btn" onClick={editAnswer}>
+            <button className="ghost-btn" onClick={editAnswer}>
               수정하기
             </button>
           </div>
@@ -291,6 +296,7 @@ export default function Workbench({
           {keepHistoryLayout || result || readOnly ? (
             <ResultPanel
               result={result}
+              previousResult={previousResult}
               selectedCorrectionIndex={selectedCorrectionIndex}
               proofFocusId={proofFocusId}
               onSelectCorrection={setSelectedCorrectionIndex}

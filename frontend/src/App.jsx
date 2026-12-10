@@ -37,7 +37,6 @@ function AppLayout({
   const [isNavOpen, setIsNavOpen] = useState(false);
   const isSessionPage = useMatch('/sessions/:sessionId');
   const historyAnswerMatch = useMatch('/history/:sessionId/answers/:answerId');
-  const isProblemsPage = useMatch('/problems');
   const historyAnswer =
     historyAnswerMatch && String(data.session?.id) === historyAnswerMatch.params.sessionId
       ? data.session?.answers?.find((item) => item.id === historyAnswerMatch.params.answerId)
@@ -81,58 +80,36 @@ function AppLayout({
       )}
       <div className="page-wrap">
         <header className="topbar">
-          <div className="topbar-left">
-            <button
-              type="button"
-              className="nav-toggle"
-              aria-label={isNavOpen ? '메뉴 닫기' : '메뉴 열기'}
-              aria-expanded={isNavOpen}
-              onClick={() => setIsNavOpen((open) => !open)}
-            >
-              {isNavOpen ? '✕' : '☰'}
-            </button>
-            <Brand />
-          </div>
-          <div className="topbar-right">
-            <div className="topbar-meta">논술 채점 · 첨삭</div>
-            {user && (
-              <div className="topbar-user">
-                <span>{user.isGuest ? '게스트' : user.identifier}</span>
-                <button className="ghost-btn dark" onClick={logout}>
-                  로그아웃
-                </button>
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            className="nav-toggle"
+            aria-label={isNavOpen ? '메뉴 닫기' : '메뉴 열기'}
+            aria-expanded={isNavOpen}
+            onClick={() => setIsNavOpen((open) => !open)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              {isNavOpen ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+            </svg>
+          </button>
+          <Brand />
         </header>
         <AgentProgress task={agentTask} />
         <div className="app-shell">
-          <Sidebar isOpen={isNavOpen} onNavigate={() => setIsNavOpen(false)} />
-          {isNavOpen && (
-            <div className="sidebar-backdrop" onClick={() => setIsNavOpen(false)} />
-          )}
+          <Sidebar
+            isOpen={isNavOpen}
+            onNavigate={() => setIsNavOpen(false)}
+            user={user}
+            onLogout={logout}
+          />
+          {isNavOpen && <div className="sidebar-backdrop" onClick={() => setIsNavOpen(false)} />}
           <main className="main-content">
-            <div className="content-info-bar">
-              <span className="current-problem-label">
-                {data.session?.problem
-                  ? `${data.session.problem.title} — ${data.session.problem.meta.school}`
-                  : '선택된 문제가 없습니다.'}
-              </span>
-              {!isProblemsPage && (
-                <button
-                  className="ghost-btn content-info-action"
-                  onClick={() => navigate('/problems')}
-                >
-                  문제 선택하러 가기
-                </button>
-              )}
-            </div>
             <Routes>
               <Route
                 path="/problems"
                 element={
                   <ProblemsPage
                     problems={data.problems}
+                    sessions={data.sessions}
                     onRefresh={actions.refreshProblems}
                     onSelect={actions.createSession}
                     onGenerate={actions.generateRubric}
@@ -315,7 +292,7 @@ function ParagraphyApp() {
 
   return (
     <Routes>
-      <Route path="/" element={<LandingPage />} />
+      <Route path="/" element={<LandingPage user={user} onGuestLogin={actions.guestLogin} />} />
       <Route path="/oauth/callback" element={<OAuthCallbackPage onLogin={setUser} />} />
       <Route
         path="/*"

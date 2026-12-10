@@ -4,6 +4,7 @@ import ScoreCard from './ScoreCard';
 
 export default function ResultPanel({
   result,
+  previousResult = null,
   selectedCorrectionIndex,
   proofFocusId,
   onSelectCorrection,
@@ -14,13 +15,16 @@ export default function ResultPanel({
   }, [proofFocusId]);
   return (
     <aside className="right-panel">
-      <div className="tabs">
+      <div className="tabs" role="tablist">
         {[
           ['grade', '채점 결과'],
-          ['proof', '문법 첨삭'],
+          ['proof', result?.errors?.length ? `문법 첨삭 ${result.errors.length}` : '문법 첨삭'],
         ].map(([id, label]) => (
           <button
             key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
             className={`tab ${tab === id ? 'active' : ''}`}
             onClick={() => setTab(id)}
           >
@@ -32,10 +36,10 @@ export default function ResultPanel({
         <div className={`tab-panel ${tab === 'grade' ? 'active' : ''}`}>
           {!result ? (
             <div className="panel-empty">
-              아직 채점 결과가 없습니다. 답안을 저장한 뒤 채점 요청을 눌러주세요.
+              아직 채점 결과가 없어요. 답안을 쓰고 채점 요청을 눌러 주세요.
             </div>
           ) : (
-            <ScoreCard result={result} />
+            <ScoreCard result={result} previousResult={previousResult} />
           )}
         </div>
         <div className={`tab-panel ${tab === 'proof' ? 'active' : ''}`}>

@@ -1,10 +1,37 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import CustomProblemForm from '../components/CustomProblemForm';
 import ProblemPicker from '../components/ProblemPicker';
+import { formatCreatedAt } from '../utils/formatters';
+
+// 가장 최근에 쓰다 만(채점 전) 답안이 있는 세션을 찾는다.
+function findDraftSession(sessions) {
+  return sessions
+    .filter((session) => session.answer?.trim() && !session.answerSubmitted)
+    .sort(
+      (left, right) =>
+        new Date(right.answerCreatedAt ?? right.createdAt) -
+        new Date(left.answerCreatedAt ?? left.createdAt),
+    )[0];
+}
+
+// 문제별 최고 점수 (같은 문제로 여러 세션이 있으면 모두 본다)
+function bestScoresByProblem(sessions) {
+  const best = new Map();
+  sessions.forEach((session) => {
+    session.results.forEach((result) => {
+      const current = best.get(session.problem.id);
+      if (!current || result.score / result.totalMax > current.score / current.totalMax) {
+        best.set(session.problem.id, { score: result.score, totalMax: result.totalMax });
+      }
+    });
+  });
+  return best;
+}
 
 export default function ProblemsPage({
   problems,
+  sessions = [],
   onRefresh,
   onSelect,
   onGenerate,
@@ -14,6 +41,8 @@ export default function ProblemsPage({
 }) {
   const [tab, setTab] = useState('pick');
   const navigate = useNavigate();
+  const draft = useMemo(() => findDraftSession(sessions), [sessions]);
+  const bestScores = useMemo(() => bestScoresByProblem(sessions), [sessions]);
   const selectProblem = async (problem) => {
     const session = await onSelect(problem);
     navigate(`/sessions/${session.id}`, { state: { startNew: true } });
@@ -23,24 +52,53 @@ export default function ProblemsPage({
     navigate(`/sessions/${session.id}`);
   };
   return (
-    <div className="page-tabs">
-      <div className="tabs page-tabs-bar">
+    <div className="page">
+      <header className="page-header">
+        <div>
+          <h1 className="page-title">어떤 문제로 연습할까요?</h1>
+          <p className="page-sub">문제를 고르면 바로 답안 작성 화면으로 이동해요.</p>
+        </div>
+      </header>
+
+      {draft && (
+        <button
+          type="button"
+          className="resume-banner"
+          onClick={() => navigate(`/sessions/${draft.id}`)}
+        >
+          <span className="resume-banner-copy">
+            <span className="resume-banner-eyebrow">작성 중인 답안</span>
+            <span className="resume-banner-title">
+              {draft.problem.title} · {draft.answer.trim().length}자
+              {draft.answerCreatedAt ? ` · ${formatCreatedAt(draft.answerCreatedAt)}` : ''}
+            </span>
+          </span>
+          <span className="resume-banner-action">이어 쓰기</span>
+        </button>
+      )}
+
+      <div className="segmented" role="tablist" aria-label="문제 고르는 방법">
         {[
-          ['pick', '문제 선택'],
+          ['pick', '등록된 문제'],
           ['custom', '문제 직접 입력'],
         ].map(([id, label]) => (
           <button
             key={id}
-            className={`tab ${tab === id ? 'active' : ''}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            className={`segmented-item ${tab === id ? 'active' : ''}`}
             onClick={() => setTab(id)}
           >
             {label}
           </button>
         ))}
       </div>
+
       {tab === 'pick' ? (
         <ProblemPicker
           problems={problems}
+          bestScores={bestScores}
           onSelect={selectProblem}
           onRefresh={onRefresh}
           onDelete={onDeleteProblem}

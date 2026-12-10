@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import CompareTable from '../components/CompareTable';
+import EmptyState from '../components/EmptyState';
+import { formatDelta } from '../utils/score';
 import ComparisonChart from '../components/ComparisonChart';
 import {
   COMPARISON_ITEM_MAX_WIDTH,
@@ -43,6 +45,7 @@ export default function ComparisonPage({ user, session, onLoad }) {
   if (!isCurrentSession) return <div className="panel-empty">세션을 불러오는 중입니다.</div>;
 
   const resultCount = session.results.length;
+  const totalDelta = resultCount > 1 ? session.results.at(-1).score - session.results[0].score : 0;
   const comparisonMinContentWidth =
     COMPARISON_LABEL_MIN_WIDTH + COMPARISON_ITEM_MIN_WIDTH * resultCount;
   const comparisonMaxContentWidth =
@@ -64,13 +67,44 @@ export default function ComparisonPage({ user, session, onLoad }) {
   const comparisonContentWidth = comparisonLabelWidth + comparisonItemWidth * resultCount;
 
   return (
-    <div className="picker-view">
-      <div className="picker-view-header">
+    <div className="page">
+      <button type="button" className="back-link" onClick={() => navigate('/compare')}>
+        ← 채점 비교
+      </button>
+      <header className="page-header">
         <div>
-          <div className="label-title">{session.problem.title}</div>
-          <div className="label-sub">{session.problem.source} · 채점 비교</div>
+          <h1 className="page-title">{session.problem.title}</h1>
+          <p className="page-sub">{session.problem.source} · 채점 비교</p>
         </div>
-      </div>
+      </header>
+      {resultCount > 1 && (
+        <div className="round-summary" aria-label="차수별 총점">
+          {session.results.map((result, index) => (
+            <div key={result.id} className="round-summary-item">
+              {index > 0 && (
+                <svg className="round-summary-arrow" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+              )}
+              <button
+                type="button"
+                className={`round-stat ${index === resultCount - 1 ? 'latest' : ''}`}
+                onClick={() => navigate(`/history/${sessionId}/answers/${result.answerId}`)}
+              >
+                <span className="round-stat-label">{result.name || `${index + 1}차`}</span>
+                <span className="round-stat-value">
+                  <strong>{result.score}</strong> / {result.totalMax}
+                </span>
+              </button>
+            </div>
+          ))}
+          <span
+            className={`badge ${totalDelta > 0 ? 'badge-up' : totalDelta < 0 ? 'badge-down' : ''}`}
+          >
+            첫 채점 대비 {formatDelta(totalDelta)}점
+          </span>
+        </div>
+      )}
       {session.results.length > 1 ? (
         <div
           ref={comparisonScrollRef}
@@ -95,7 +129,12 @@ export default function ComparisonPage({ user, session, onLoad }) {
           </div>
         </div>
       ) : (
-        <div className="panel-empty">아직 2회 이상 채점된 답안이 없습니다.</div>
+        <EmptyState
+          title="아직 한 번만 채점했어요"
+          description="같은 문제를 고쳐 쓰고 다시 채점하면 점수 변화를 비교할 수 있어요."
+          actionLabel="다시 써 보기"
+          onAction={() => navigate(`/sessions/${sessionId}`, { state: { startNew: true } })}
+        />
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import EmptyState from '../components/EmptyState';
 import { formatWrittenAt } from '../utils/formatters';
 
 export default function AnswerListPage({ user, session, onLoad, onDelete }) {
@@ -27,18 +28,21 @@ export default function AnswerListPage({ user, session, onLoad, onDelete }) {
   };
 
   return (
-    <div className="picker-view">
-      <div className="picker-view-header">
+    <div className="page">
+      <button type="button" className="back-link" onClick={() => navigate('/history')}>
+        ← 답안 기록
+      </button>
+      <header className="page-header">
         <div>
-          <div className="label-title">{session.problem.title}</div>
-          <div className="label-sub">
+          <h1 className="page-title">{session.problem.title}</h1>
+          <p className="page-sub">
             {session.problem.source} · 지금까지 작성한 답안 {session.answers.length}개
-          </div>
+          </p>
         </div>
         <button className="primary-btn" onClick={() => navigate(`/sessions/${sessionId}`)}>
           이어서 답안 작성
         </button>
-      </div>
+      </header>
       <div className="history-list">
         {session.answers.length ? (
           session.answers.map((item) => (
@@ -63,7 +67,12 @@ export default function AnswerListPage({ user, session, onLoad, onDelete }) {
             </div>
           ))
         ) : (
-          <div className="panel-empty">아직 작성한 답안이 없습니다.</div>
+          <EmptyState
+            title="아직 작성한 답안이 없어요"
+            description="이 문제로 첫 답안을 써 보세요."
+            actionLabel="답안 쓰기"
+            onAction={() => navigate(`/sessions/${sessionId}`)}
+          />
         )}
       </div>
     </div>

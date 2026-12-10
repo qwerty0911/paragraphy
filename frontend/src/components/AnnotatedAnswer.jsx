@@ -32,7 +32,9 @@ export default function AnnotatedAnswer({ text, corrections = [], selectedIndex,
             <strong>{selected.after}</strong>
             {selected.note && <p>{selected.note}</p>}
           </div>
-          <button type="button" onClick={() => onSelect(null)} aria-label="첨삭 제안 닫기">×</button>
+          <button type="button" onClick={() => onSelect(null)} aria-label="첨삭 제안 닫기">
+            ×
+          </button>
         </div>
       )}
       <div className="annotated-answer" aria-label="첨삭이 표시된 답안">
@@ -54,7 +56,7 @@ export default function AnnotatedAnswer({ text, corrections = [], selectedIndex,
         )}
       </div>
       {corrections.length > 0 && (
-        <p className="annotated-answer-hint">빨간 밑줄 문장을 누르면 첨삭 제안을 볼 수 있어요.</p>
+        <p className="annotated-answer-hint">밑줄 친 문장을 누르면 첨삭 제안을 볼 수 있어요.</p>
       )}
     </div>
   );

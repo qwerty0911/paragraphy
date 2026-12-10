@@ -33,8 +33,24 @@ function compareOfficialProblems(left, right) {
   return compareProblemTitle(left, right);
 }
 
-export default function ProblemPicker({ problems, selectedId, onSelect, onRefresh, onDelete }) {
+const ALL = '전체';
+const SCHOOL_TONES = ['navy', 'green', 'orange', 'purple'];
+
+function schoolOf(problem) {
+  return problem.raw.created_by_user ? '내 문제' : problem.meta.school || '기타';
+}
+
+export default function ProblemPicker({
+  problems,
+  selectedId,
+  bestScores = new Map(),
+  onSelect,
+  onRefresh,
+  onDelete,
+}) {
   const [deletingId, setDeletingId] = useState(null);
+  const [filter, setFilter] = useState(ALL);
+  const [query, setQuery] = useState('');
   const personalizedProblems = problems.filter((problem) => problem.raw.source_report_id);
   const regularProblems = problems.filter((problem) => !problem.raw.source_report_id);
   const userProblems = regularProblems
@@ -44,6 +60,15 @@ export default function ProblemPicker({ problems, selectedId, onSelect, onRefres
     .filter((problem) => !problem.raw.created_by_user)
     .sort(compareOfficialProblems);
   const sortedRegularProblems = [...userProblems, ...officialProblems];
+  const schools = [...new Set(sortedRegularProblems.map(schoolOf))];
+  const toneOf = (school) =>
+    school === '내 문제' ? 'gray' : SCHOOL_TONES[schools.indexOf(school) % SCHOOL_TONES.length];
+  const keyword = query.trim().toLowerCase();
+  const visibleProblems = sortedRegularProblems.filter(
+    (problem) =>
+      (filter === ALL || schoolOf(problem) === filter) &&
+      (!keyword || `${problem.title} ${problem.meta.school}`.toLowerCase().includes(keyword)),
+  );
 
   const removeProblem = async (event, problem) => {
     event.stopPropagation();
@@ -60,72 +85,105 @@ export default function ProblemPicker({ problems, selectedId, onSelect, onRefres
       setDeletingId(null);
     }
   };
-  const renderDeletableProblem = (problem, meta, className = '') => (
-    <div key={problem.id} className={`problem-card round-card ${className}`}>
-      <button className="round-card-main" onClick={() => onSelect(problem)}>
-        <span className="card-title">{problem.title}</span>
-        <span className="card-meta">{meta}</span>
-      </button>
-      {onDelete && (
-        <button
-          className="ghost-btn round-delete-btn"
-          disabled={deletingId === problem.id}
-          onClick={(event) => removeProblem(event, problem)}
-        >
-          {deletingId === problem.id ? '삭제 중...' : '삭제'}
-        </button>
-      )}
-    </div>
-  );
-  return (
-    <div className="picker-view">
-      <div className="picker-view-header">
-        <div>
-          <div className="label-title">문제 선택</div>
-          <div className="label-sub">
-            등록된 문제 중 하나를 선택하면 바로 답안 작성으로 이동합니다.
-          </div>
-        </div>
-        <button className="ghost-btn" onClick={onRefresh}>
-          문제 새로고침
-        </button>
-      </div>
-      {personalizedProblems.length > 0 && (
-        <section className="personalized-problem-section">
-          <div className="personalized-problem-heading">AI 맞춤 문제</div>
-          {personalizedProblems.map((problem) =>
-            renderDeletableProblem(
-              problem,
-              '최근 분석 리포트를 바탕으로 취약한 부분을 보완하도록 만든 문제입니다.',
-              'personalized-problem-card',
-            ),
+
+  const renderCard = (problem, { personalized = false } = {}) => {
+    const school = personalized ? 'AI 맞춤' : schoolOf(problem);
+    const best = bestScores.get(problem.id);
+    const deletable = onDelete && (problem.raw.created_by_user || personalized);
+    return (
+      <article
+        key={problem.id}
+        className={`problem-tile ${selectedId === problem.id ? 'selected' : ''} ${personalized ? 'personalized' : ''}`}
+      >
+        <button type="button" className="problem-tile-main" onClick={() => onSelect(problem)}>
+          <span className="problem-tile-top">
+            <span className={`tag tone-${personalized ? 'navy' : toneOf(school)}`}>{school}</span>
+            {problem.meta.year && <span className="problem-tile-year">{problem.meta.year}</span>}
+          </span>
+          <span className="problem-tile-title">{problem.title}</span>
+          {personalized && (
+            <span className="problem-tile-desc">
+              최근 분석 리포트에서 약했던 부분을 보완하도록 만든 문제예요.
+            </span>
           )}
+          <span className="problem-tile-foot">
+            <span>
+              {problem.rubric?.length
+                ? `채점 항목 ${problem.rubric.length}개`
+                : problem.meta.exam_type}
+            </span>
+            <span className={best ? 'problem-tile-best' : ''}>
+              {best ? `최고 ${best.score} / ${best.totalMax}` : '아직 안 풀었어요'}
+            </span>
+          </span>
+        </button>
+        {deletable && (
+          <button
+            type="button"
+            className="problem-tile-delete"
+            disabled={deletingId === problem.id}
+            onClick={(event) => removeProblem(event, problem)}
+            aria-label={`${problem.title} 삭제`}
+          >
+            {deletingId === problem.id ? '삭제 중...' : '삭제'}
+          </button>
+        )}
+      </article>
+    );
+  };
+
+  return (
+    <div className="picker">
+      {personalizedProblems.length > 0 && (
+        <section className="picker-section">
+          <h2 className="section-title">AI 맞춤 문제</h2>
+          <div className="problem-grid">
+            {personalizedProblems.map((problem) => renderCard(problem, { personalized: true }))}
+          </div>
         </section>
       )}
-      <div className="problem-list">
-        {sortedRegularProblems.map((problem) => {
-          const meta = [problem.meta.school, problem.meta.exam_type, problem.meta.year]
-            .filter(Boolean)
-            .join(' · ');
-          if (problem.raw.created_by_user) {
-            return renderDeletableProblem(
-              problem,
-              meta,
-              selectedId === problem.id ? 'selected' : '',
-            );
-          }
-          return (
+      <div className="picker-toolbar">
+        <div className="chip-row" role="group" aria-label="출처로 거르기">
+          {[ALL, ...schools].map((school) => (
             <button
-              key={problem.id}
-              className={`problem-card ${selectedId === problem.id ? 'selected' : ''}`}
-              onClick={() => onSelect(problem)}
+              key={school}
+              type="button"
+              className={`chip ${filter === school ? 'active' : ''}`}
+              aria-pressed={filter === school}
+              onClick={() => setFilter(school)}
             >
-              <span className="card-title">{problem.title}</span>
-              <span className="card-meta">{meta}</span>
+              {school}
             </button>
-          );
-        })}
+          ))}
+        </div>
+        <div className="picker-toolbar-right">
+          <label className="search-field">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M20 20l-4-4" />
+            </svg>
+            <span className="sr-only">문제 검색</span>
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="주제로 찾기 (예: 로봇세)"
+            />
+          </label>
+          <button type="button" className="ghost-btn" onClick={onRefresh}>
+            새로고침
+          </button>
+        </div>
       </div>
+      {visibleProblems.length ? (
+        <div className="problem-grid">{visibleProblems.map((problem) => renderCard(problem))}</div>
+      ) : (
+        <div className="picker-empty">
+          {problems.length
+            ? '조건에 맞는 문제가 없어요. 검색어나 필터를 바꿔 보세요.'
+            : '문제를 불러오는 중이에요.'}
+        </div>
+      )}
     </div>
   );
 }
