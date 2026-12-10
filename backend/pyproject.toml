@@ -9,8 +9,10 @@ authors = [
 requires-python = ">=3.14"
 dependencies = [
     "agent",
+    "alembic>=1.16",
     "fastapi[standard]>=0.141.1",
     "httpx>=0.28.1",
+    "psycopg[binary]>=3.2",
     "pydantic>=2.13.4",
     "pyjwt>=2.15.1",
     "python-dotenv>=1.2.2",

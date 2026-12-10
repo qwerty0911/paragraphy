@@ -7,9 +7,10 @@ import dotenv
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlmodel import Session
 
 from backend.misc.db_loader import load_problem
-from backend.orm.session import create_db_and_table, get_session
+from backend.orm.session import create_db_and_table, db_engine
 from backend.routers import (
     auth,
     problems,
@@ -30,9 +31,11 @@ CORS_ORIGIN = [origin.strip() for origin in CORS_ORIGIN if origin.strip()]
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # 1) 스키마를 Alembic 최신 리비전으로 맞추고
+    # 2) essay_problems 폴더의 기본 문제를 '없으면 넣기'로 시드한다(중복 없음).
     create_db_and_table()
-    session = next(get_session())
-    load_problem(session)
+    with Session(db_engine) as session:
+        load_problem(session)
 
     stop_event = asyncio.Event()
     scheduler_task = asyncio.create_task(run_weekly_report_scheduler(stop_event))

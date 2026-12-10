@@ -17,7 +17,10 @@ from backend.schema.rubric.input import RubricCreate
 logger = logging.getLogger(__name__)
 
 load_dotenv()
-problem_path = Path(os.getenv("PROBLEM_PATH", "problems"))
+# 비워 두면 레포의 essay_problems 폴더를 쓴다.
+problem_path = Path(
+    os.getenv("PROBLEM_PATH") or Path(__file__).resolve().parents[4] / "essay_problems"
+)
 
 
 def _parse_md_file(file_path: Path) -> tuple[dict[str, Any], str] | None:
@@ -133,6 +136,7 @@ def load_problem(session: Session | None = None) -> list[Problems]:
             grouped[key]["solution_content"] = content
 
     loaded_problems: list[Problems] = []
+    stats = {"created": 0, "updated": 0, "unchanged": 0}
 
     def _process(db_session: Session):
         problem_db = CRUDProblem(db_session)
@@ -147,10 +151,10 @@ def load_problem(session: Session | None = None) -> list[Problems]:
             year = item["year"]
             content = item["problem_content"]
             model_answer = item["solution_content"]
-            parent_dir = item["parent_dir"]
+            rubrics_data = _load_rubrics(item["parent_dir"])
 
-            rubrics_data = _load_rubrics(parent_dir)
-
+            # (제목, 대학, 연도)가 같은 기본 문제가 이미 있으면 새로 만들지 않는다.
+            # → 서버를 몇 번 재시작해도, DB를 새로 만들어도 중복 없이 '없으면 넣기'.
             existing_problem = problem_db.get_by_details(
                 title=title,
                 university=university,
@@ -170,30 +174,34 @@ def load_problem(session: Session | None = None) -> list[Problems]:
                         user_id=None,
                     )
                 )
-            else:
+                rubric_db.create_multi(_rubric_creates(problem.id, rubrics_data))
+                stats["created"] += 1
+                loaded_problems.append(problem)
+                continue
+
+            # 이미 있으면 파일 내용이 바뀐 경우에만 갱신한다.
+            problem = existing_problem
+            changed = False
+            if (problem.content, problem.model_answer) != (content, model_answer):
                 problem = (
                     problem_db.update(
-                        existing_problem.id,
-                        ProblemUpdate(
-                            title=title,
-                            content=content,
-                            model_answer=model_answer,
-                        ),
+                        problem.id,
+                        ProblemUpdate(content=content, model_answer=model_answer),
                     )
-                    or existing_problem
+                    or problem
                 )
-                rubric_db.delete_by_problem(problem.id)
+                changed = True
 
-            rubric_objs = [
-                RubricCreate(
-                    problem_id=problem.id,
-                    criteria=r_item["criteria"],
-                    description=r_item["description"],
-                )
-                for r_item in rubrics_data
+            current_rubrics = [
+                {"criteria": r.criteria, "description": r.description}
+                for r in rubric_db.get_by_problem(problem.id)
             ]
-            rubric_db.create_multi(rubric_objs)
+            if _rubric_key(current_rubrics) != _rubric_key(rubrics_data):
+                rubric_db.delete_by_problem(problem.id)
+                rubric_db.create_multi(_rubric_creates(problem.id, rubrics_data))
+                changed = True
 
+            stats["updated" if changed else "unchanged"] += 1
             loaded_problems.append(problem)
 
     if session is not None:
@@ -202,12 +210,34 @@ def load_problem(session: Session | None = None) -> list[Problems]:
         with Session(db_engine) as db_session:
             _process(db_session)
 
+    logger.info(
+        "기본 문제 시드: 새로 추가 %(created)d, 갱신 %(updated)d, 그대로 %(unchanged)d",
+        stats,
+    )
     return loaded_problems
 
 
+def _rubric_key(rubrics: list[dict[str, Any]]) -> list[tuple[str, str | None]]:
+    return sorted((r["criteria"], r["description"]) for r in rubrics)
+
+
+def _rubric_creates(
+    problem_id, rubrics_data: list[dict[str, Any]]
+) -> list[RubricCreate]:
+    return [
+        RubricCreate(
+            problem_id=problem_id,
+            criteria=r_item["criteria"],
+            description=r_item["description"],
+        )
+        for r_item in rubrics_data
+    ]
+
+
 if __name__ == "__main__":
+    # 수동 실행: uv run python -m backend.misc.db_loader
+    logging.basicConfig(level=logging.INFO)
     create_db_and_table()
-    default_dir = Path(__file__).resolve().parents[4] / "essay_problems"
-    print(f"Loading essay problems from: {default_dir}")
-    problems = load_problem(default_dir)
+    print(f"Loading essay problems from: {problem_path}")
+    problems = load_problem()
     print(f"Successfully loaded {len(problems)} problem(s).")

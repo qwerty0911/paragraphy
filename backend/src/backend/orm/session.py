@@ -1,102 +1,97 @@
+"""DB 엔진과 세션.
+
+DATABASE_URL 하나만 바꾸면 SQLite와 PostgreSQL 둘 다 동작한다.
+
+- 비어 있으면 레포의 db/database.db(SQLite)를 쓴다.
+- postgres:// / postgresql:// 로 시작하면 psycopg(3) 드라이버로 바꿔 붙는다.
+  (Supabase 등이 복사해 주는 주소를 그대로 붙여 넣어도 되게)
+
+스키마 생성·변경은 Alembic(backend/migrations)이 맡는다. 서버 시작 시
+``create_db_and_table()`` 이 ``alembic upgrade head`` 를 실행한다.
+"""
+
 import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import inspect, text
-from sqlmodel import Session, SQLModel, create_engine
+from sqlalchemy import event
+from sqlalchemy.engine import Engine, make_url
+from sqlmodel import Session, create_engine
 
-from backend.orm.models import *
+from backend.orm.models import *  # Alembic/SQLModel 메타데이터 등록
 
 load_dotenv()
 
-DATABASE_URL = os.getenv("DATABASE_URL")
-if DATABASE_URL is None:
-    db_path = Path(__file__).resolve().parents[4] / "db" / "database.db"
-    DATABASE_URL = f"sqlite:///{db_path}"
+# 앱은 KST(Asia/Seoul) 기준 시각을 timezone 없는 DATETIME 컬럼에 저장해 왔다.
+# Postgres 세션 시간대를 KST로 맞춰야 SQLite와 같은 값(한국 시각)이 저장되고
+# 기간 조회(주간 리포트 등)도 같은 결과가 나온다.
+DB_TIMEZONE = "Asia/Seoul"
 
-connect_args = {"check_same_thread": False}
-db_engine = create_engine(DATABASE_URL, connect_args=connect_args)
-
-
-def create_db_and_table():
-    SQLModel.metadata.create_all(db_engine)
-    _migrate_sqlite_problem_columns()
-    _migrate_sqlite_user_columns()
-    _ensure_analysis_session_index()
-    _ensure_weekly_report_index()
+# docker compose 안의 db 서비스, 내 컴퓨터, 유닉스 소켓(host 없음)은 SSL 없이 붙는다.
+_LOCAL_HOSTS = {None, "", "localhost", "127.0.0.1", "::1", "db"}
 
 
-def _migrate_sqlite_problem_columns() -> None:
-    """Apply small, additive SQLite schema changes without deleting existing data."""
-    if db_engine.dialect.name != "sqlite":
-        return
+def normalize_database_url(url: str | None) -> str:
+    """환경변수 값을 SQLAlchemy URL로 정리한다."""
+    if not url:
+        db_path = Path(__file__).resolve().parents[4] / "db" / "database.db"
+        return f"sqlite:///{db_path}"
 
-    inspector = inspect(db_engine)
-    if "problems" not in inspector.get_table_names():
-        return
-    columns = {column["name"] for column in inspector.get_columns("problems")}
-    if "source_report_id" not in columns:
-        with db_engine.begin() as connection:
-            connection.exec_driver_sql(
-                "ALTER TABLE problems ADD COLUMN source_report_id CHAR(32)"
-            )
+    url = url.strip()
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix) :]
+    return url
 
 
-def _migrate_sqlite_user_columns() -> None:
-    """Add nullable profile columns without touching existing user data."""
-    if db_engine.dialect.name != "sqlite":
-        return
+def build_engine(url: str) -> Engine:
+    backend_name = make_url(url).get_backend_name()
 
-    inspector = inspect(db_engine)
-    if "users" not in inspector.get_table_names():
-        return
-    columns = {column["name"] for column in inspector.get_columns("users")}
-    if "email" not in columns:
-        with db_engine.begin() as connection:
-            connection.exec_driver_sql(
-                "ALTER TABLE users ADD COLUMN email VARCHAR(320)"
-            )
-    if "password_hash" not in columns:
-        with db_engine.begin() as connection:
-            connection.exec_driver_sql(
-                "ALTER TABLE users ADD COLUMN password_hash VARCHAR(255)"
-            )
-    if "is_guest" not in columns:
-        with db_engine.begin() as connection:
-            connection.exec_driver_sql(
-                "ALTER TABLE users ADD COLUMN is_guest BOOLEAN NOT NULL DEFAULT 0"
-            )
+    if backend_name == "sqlite":
+        # FastAPI가 요청을 여러 스레드에서 처리하므로 SQLite에만 필요한 옵션
+        return create_engine(url, connect_args={"check_same_thread": False})
+
+    connect_args: dict[str, str] = {}
+    parsed = make_url(url)
+    if (
+        backend_name == "postgresql"
+        and "sslmode" not in parsed.query
+        and parsed.host not in _LOCAL_HOSTS
+    ):
+        # 클라우드 DB(Supabase 등)는 암호화 연결을 강제한다.
+        connect_args["sslmode"] = "require"
+
+    engine = create_engine(
+        url,
+        connect_args=connect_args,
+        # 클라우드 DB(풀러)가 유휴 연결을 끊어도 다음 요청이 실패하지 않게
+        pool_pre_ping=True,
+        pool_recycle=1800,
+        pool_size=int(os.getenv("DB_POOL_SIZE", "5")),
+        max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "5")),
+    )
+
+    if backend_name == "postgresql":
+
+        @event.listens_for(engine, "connect")
+        def _set_timezone(dbapi_connection, _record):  # pragma: no cover - PG 전용
+            # psycopg는 연결 직후 트랜잭션을 열지 않으므로 바로 SET 해도 된다.
+            with dbapi_connection.cursor() as cursor:
+                cursor.execute(f"SET TIME ZONE '{DB_TIMEZONE}'")
+            dbapi_connection.commit()
+
+    return engine
 
 
-def _ensure_analysis_session_index() -> None:
-    # create_all() does not alter tables that already exist. Keep the
-    # application invariant in place for an existing development database too.
-    with db_engine.begin() as connection:
-        connection.execute(
-            text(
-                "CREATE UNIQUE INDEX IF NOT EXISTS "
-                "uq_analysis_sessions_user_problem "
-                "ON analysis_sessions (user_id, problem_id)"
-            )
-        )
+DATABASE_URL = normalize_database_url(os.getenv("DATABASE_URL"))
+db_engine = build_engine(DATABASE_URL)
 
 
-def _ensure_weekly_report_index() -> None:
-    if db_engine.dialect.name != "sqlite":
-        return
+def create_db_and_table() -> None:
+    """DB 스키마를 최신 Alembic 리비전으로 맞춘다(서버 시작 시 호출)."""
+    from backend.orm.migrate import upgrade_to_head
 
-    inspector = inspect(db_engine)
-    if "user_skill_reports" not in inspector.get_table_names():
-        return
-    with db_engine.begin() as connection:
-        connection.execute(
-            text(
-                "CREATE UNIQUE INDEX IF NOT EXISTS "
-                "uq_user_skill_reports_period "
-                "ON user_skill_reports "
-                "(user_id, period_type, period_start, period_end)"
-            )
-        )
+    upgrade_to_head(db_engine)
 
 
 def get_session():
