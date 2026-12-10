@@ -257,6 +257,7 @@ source = { editable = "backend" }
 dependencies = [
     { name = "agent" },
     { name = "fastapi", extra = ["standard"] },
+    { name = "httpx" },
     { name = "pwdlib", extra = ["argon2"] },
     { name = "pydantic" },
     { name = "pyjwt" },
@@ -276,6 +277,7 @@ dev = [
 requires-dist = [
     { name = "agent", editable = "agent" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.141.1" },
+    { name = "httpx", specifier = ">=0.28.1" },
     { name = "pwdlib", extras = ["argon2"], specifier = ">=0.4.2" },
     { name = "pydantic", specifier = ">=2.13.4" },
     { name = "pyjwt", specifier = ">=2.15.1" },

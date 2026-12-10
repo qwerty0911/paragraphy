@@ -2349,3 +2349,37 @@ textarea {
         flex-direction: column;
     }
 }
+
+/* 소셜 로그인 버튼 */
+.oauth-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--white);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.oauth-btn:hover {
+    background: #f5f6f8;
+}
+
+.oauth-btn.disabled {
+    pointer-events: none;
+    opacity: 0.6;
+}
+
+.oauth-icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+}

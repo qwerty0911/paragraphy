@@ -13,6 +13,7 @@ import ComparePage from './pages/ComparePage';
 import ComparisonPage from './pages/ComparisonPage';
 import HistoryPage from './pages/HistoryPage';
 import LandingPage from './pages/LandingPage';
+import OAuthCallbackPage from './pages/OAuthCallbackPage';
 import ProblemsPage from './pages/ProblemsPage';
 import SessionPage from './pages/SessionPage';
 import WeeklyReportDetailPage from './pages/WeeklyReportDetailPage';

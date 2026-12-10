@@ -75,6 +75,42 @@ class Users(UserBase, TimeStampMixin, table=True):
     problems: list["Problems"] = Relationship(back_populates="user")
     skill_reports: list["UserSkillReports"] = Relationship(back_populates="user")
     coach_messages: list["CoachMessages"] = Relationship(back_populates="user")
+    oauth_accounts: list["OAuthAccounts"] = Relationship(back_populates="user")
+
+
+"""
+OAUTH_ACCOUNTS {
+    uuid id PK
+    uuid user_id FK
+    string provider "google | github"
+    string provider_user_id "제공자가 주는 고유 ID(sub / id)"
+    string email "nullable, 가입 당시 제공자 이메일"
+    datetime created_at
+}
+"""
+
+
+class OAuthAccounts(TimeStampMixin, table=True):
+    """소셜 로그인 계정과 서비스 사용자(Users)의 연결.
+
+    이메일이 아니라 제공자의 고유 ID로 사용자를 찾는다. 이메일은 바뀌거나
+    재사용될 수 있어서, 이메일로 기존 계정에 자동 연결하면 계정 탈취 위험이 있다.
+    """
+
+    __tablename__ = "oauth_accounts"  # type: ignore
+    __table_args__ = (
+        UniqueConstraint(
+            "provider", "provider_user_id", name="uq_oauth_accounts_provider_uid"
+        ),
+    )
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="users.id", index=True)
+    provider: str = Field(max_length=20)
+    provider_user_id: str = Field(max_length=255)
+    email: str | None = Field(default=None, max_length=320)
+
+    user: Users = Relationship(back_populates="oauth_accounts")
 
 
 """

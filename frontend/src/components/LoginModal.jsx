@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from '../api/client';
 import Brand from './Brand';
+import { OAUTH_PROVIDERS } from './OAuthButtons';
 
 const MODES = {
   login: { title: '로그인', submit: '로그인', sub: '아이디와 비밀번호를 입력해 로그인하세요.' },
@@ -16,6 +18,17 @@ export default function LoginModal({ onLogin, onSignup, onGuestLogin }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [providers, setProviders] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    api.getOAuthProviders().then((list) => {
+      if (active) setProviders(list.filter((name) => OAUTH_PROVIDERS[name]));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const run = async (action) => {
     setBusy(true);
@@ -92,6 +105,20 @@ export default function LoginModal({ onLogin, onSignup, onGuestLogin }) {
           {text.submit}
         </button>
         <div className="login-divider">또는</div>
+        {providers.map((name) => {
+          const { label, Icon } = OAUTH_PROVIDERS[name];
+          return (
+            <a
+              key={name}
+              className={`oauth-btn oauth-btn-${name}${busy ? ' disabled' : ''}`}
+              href={api.getOAuthLoginUrl(name)}
+              onClick={() => setBusy(true)}
+            >
+              <Icon />
+              <span>{label}로 계속하기</span>
+            </a>
+          );
+        })}
         <button
           className="ghost-btn full-width"
           onClick={() => !busy && run(onGuestLogin)}

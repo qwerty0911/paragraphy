@@ -267,6 +267,27 @@ export const api = {
     const response = await request('/auth/guest', { method: 'POST', skipAuthExpired: true });
     return saveToken(response);
   },
+  async getOAuthProviders() {
+    try {
+      const response = await request('/auth/oauth/providers', { skipAuthExpired: true });
+      return Array.isArray(response?.providers) ? response.providers : [];
+    } catch {
+      return [];
+    }
+  },
+  // 브라우저 전체를 이 주소로 이동시키면 백엔드가 제공자 동의 화면으로 리다이렉트한다.
+  getOAuthLoginUrl(provider) {
+    return `${API_BASE_URL}/auth/oauth/${encodeURIComponent(provider)}/login`;
+  },
+  async exchangeOAuthCode(code) {
+    const response = await request('/auth/oauth/exchange', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+      skipAuthExpired: true,
+    });
+    return saveToken(response);
+  },
   getStoredUser() {
     const auth = readStoredAuth();
     return auth
