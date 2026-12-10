@@ -229,3 +229,5 @@ dataset/
 # DeepEval local state
 .deepeval/
 agent/eval_models.json
+설계문서/
+논술문서 텍스트/
