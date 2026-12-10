@@ -34,6 +34,7 @@ function AppLayout({
 }) {
   const navigate = useNavigate();
   const [isWritingNewAnswer, setIsWritingNewAnswer] = useState(false);
+  const [isNavOpen, setIsNavOpen] = useState(false);
   const isSessionPage = useMatch('/sessions/:sessionId');
   const historyAnswerMatch = useMatch('/history/:sessionId/answers/:answerId');
   const isProblemsPage = useMatch('/problems');
@@ -80,7 +81,18 @@ function AppLayout({
       )}
       <div className="page-wrap">
         <header className="topbar">
-          <Brand />
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="nav-toggle"
+              aria-label={isNavOpen ? '메뉴 닫기' : '메뉴 열기'}
+              aria-expanded={isNavOpen}
+              onClick={() => setIsNavOpen((open) => !open)}
+            >
+              {isNavOpen ? '✕' : '☰'}
+            </button>
+            <Brand />
+          </div>
           <div className="topbar-right">
             <div className="topbar-meta">논술 채점 · 첨삭</div>
             {user && (
@@ -95,7 +107,10 @@ function AppLayout({
         </header>
         <AgentProgress task={agentTask} />
         <div className="app-shell">
-          <Sidebar />
+          <Sidebar isOpen={isNavOpen} onNavigate={() => setIsNavOpen(false)} />
+          {isNavOpen && (
+            <div className="sidebar-backdrop" onClick={() => setIsNavOpen(false)} />
+          )}
           <main className="main-content">
             <div className="content-info-bar">
               <span className="current-problem-label">
@@ -311,6 +326,7 @@ function ParagraphyApp() {
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
+      <Route path="/oauth/callback" element={<OAuthCallbackPage onLogin={setUser} />} />
       <Route
         path="/*"
         element={

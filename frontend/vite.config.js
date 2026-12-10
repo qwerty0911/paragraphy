@@ -23,7 +23,7 @@ export default defineConfig(({ mode }) => {
       },
       // Cloudflare Quick Tunnel(*.trycloudflare.com)로 외부 공개할 수 있게 허용한다.
       allowedHosts: [
-        '.trycloudflare.com',
+        '.trycloudflare.com','.ngrok-free.dev', 
         ...(env.VITE_ALLOWED_HOSTS
           ? env.VITE_ALLOWED_HOSTS.split(',')
               .map((host) =>

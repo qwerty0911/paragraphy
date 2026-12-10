@@ -6,9 +6,9 @@ const items = [
   ['/compare', '채점 비교'],
   ['/weekly-reports', '주간 분석'],
 ];
-export default function Sidebar() {
+export default function Sidebar({ isOpen = false, onNavigate }) {
   return (
-    <nav className="sidebar">
+    <nav className={`sidebar ${isOpen ? 'is-open' : ''}`}>
       <ul className="sidebar-menu">
         {items.map(([path, label], index) => (
           <li key={path}>
@@ -16,6 +16,7 @@ export default function Sidebar() {
             <NavLink
               to={path}
               end={path === '/problems'}
+              onClick={onNavigate}
               className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}
             >
               {label}
