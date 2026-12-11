@@ -7,3 +7,8 @@ dist/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# 비밀값은 이미지에 넣지 않는다.
+.env
+.env.*
+!.env.example

@@ -12,6 +12,9 @@ openssl rand -hex 32              # 출력값을 backend/.env 의 JWT_SECRET_KEY
 ```
 
 - `backend/.env`, `agent/.env` 에 실제 API 키가 들어 있는지 확인한다.
+  Elice `mlapi.run` 키는 하루짜리(당일 23:59 만료)라서 **발표 당일에 새 키로 교체**해야 한다.
+- `.env` 를 고친 뒤에는 `docker compose up -d --force-recreate backend` 로 컨테이너를
+  다시 만든다. `restart` 만으로는 `.env` 를 다시 읽지 않는다.
 - `frontend/.env` 가 있다면 `VITE_API_BASE_URL=/api` 로 맞춘다
   (docker compose에서는 자동으로 `/api` 가 적용된다).
 
@@ -39,6 +42,7 @@ cloudflared tunnel --url http://localhost:5173
 
 ## 3. 발표 전 리허설 체크리스트
 
+- [ ] 당일 새 LLM 키를 넣고 컨테이너를 다시 만든 뒤, 채점이 한 번 성공하는지 확인
 - [ ] 휴대폰(LTE)으로 공개 주소 접속 → 랜딩 화면이 뜬다
 - [ ] Google로 계속하기 → 로그아웃 → 다시 Google 로그인하면 같은 계정·기록으로 들어온다
 - [ ] 게스트로 둘러보기 → 문제 선택 → 답안 작성 → 채점까지 된다

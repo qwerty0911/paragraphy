@@ -19,7 +19,16 @@ from langfuse import Langfuse, get_client
 
 from agent.config import settings
 
-is_enabled = bool(settings.langfuse_public_key and settings.langfuse_secret_key)
+
+def _is_real_key(value: str | None, prefix: str) -> bool:
+    """`.env.example`의 자리표시자(`pk-lf-`, `sk-lf-`)처럼 접두사만 있는 값은 키로 보지 않는다."""
+    value = (value or "").strip()
+    return bool(value) and value != prefix
+
+
+is_enabled = _is_real_key(settings.langfuse_public_key, "pk-lf-") and _is_real_key(
+    settings.langfuse_secret_key, "sk-lf-"
+)
 
 if is_enabled:
     Langfuse(
