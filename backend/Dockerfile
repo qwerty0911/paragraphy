@@ -40,6 +40,11 @@ CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000", "--reload",
 
 # 3. Production stage (multi-worker)
 FROM base AS production
+# 문제 데이터는 이미지에 포함한다(개발 환경처럼 볼륨으로 마운트하지 않음).
+COPY essay_problems /app/essay_problems
+# DATABASE_URL 은 backend/.env 에서 받는다(Supabase 등). 시작 시 Alembic upgrade head 자동 실행.
+ENV PROBLEM_PATH=/app/essay_problems
+RUN mkdir -p /app/agent/chroma_data
 WORKDIR /app/backend
 EXPOSE 8000
 # The lifespan scheduler must run in only one process to avoid duplicate weekly emails.
