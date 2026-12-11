@@ -170,20 +170,77 @@ docker compose -f docker-compose.prod.yml up -d --no-build
 
 `docker-compose.prod.yml` 에 `name: paragraphy` 가 있어서 폴더 이름이 달라도 이미지 이름이 같다.
 
-## 다음 단계: 외부 공개
+## 7. 외부 공개: 도메인 + Cloudflare Named Tunnel
 
-도메인을 Cloudflare에 연결하고 Named Tunnel을 쓴다. compose에 `cloudflared-named` 프로필이 준비돼 있다.
+공유기 포트포워딩 없이, 파이의 `cloudflared` 컨테이너가 Cloudflare로 나가는 연결을 만들어
+`https://<도메인>` 요청을 `web:80`(nginx)으로 넘긴다. HTTPS 인증서는 Cloudflare가 처리한다.
 
-1. Cloudflare Zero Trust → Networks → Tunnels → 터널 생성 → 토큰 복사. Public Hostname 서비스는 `http://web:80`.
-2. 루트 `.env` 에 `CLOUDFLARE_TUNNEL_TOKEN=<토큰>`.
-3. `docker compose -f docker-compose.prod.yml --profile cloudflare-named up -d`
-4. `backend/.env` 의 `OAUTH_REDIRECT_BASE_URL`, `FRONTEND_URL`, `CORS_ORIGIN` 을 `https://<도메인>` 기준으로 바꾸고,
-   Google 콘솔에 `https://<도메인>/api/auth/oauth/google/callback` 추가.
+### 7-1. 도메인 사기 (Cloudflare Registrar)
 
-임시로 열어 볼 때는 `--profile cloudflare`(Quick Tunnel, 주소가 매번 바뀜)도 쓸 수 있다.
+1. Cloudflare 가입 → 대시보드 → **Domains → Register domains** 에서 검색 후 구매 (원가 판매, `.com` 연 약 $10).
+2. Cloudflare에서 산 도메인은 DNS가 자동으로 Cloudflare에 연결된다.
+   (다른 곳에서 샀다면 Cloudflare에 사이트 추가 → 안내된 네임서버 2개로 등록업체에서 변경 → Active 될 때까지 대기)
+
+### 7-2. 터널 만들기 (대시보드)
+
+1. **Networking → Tunnels → Create a tunnel** → 이름(예: `paragraphy-pi`) → Create.
+2. 설치 화면에서 **Docker** 를 고르면 `docker run ... --token eyJ...` 명령이 나온다. **`--token` 뒤 값만 복사** (명령은 실행하지 않는다).
+3. 파이의 프로젝트 루트에 토큰을 넣고 터널 컨테이너를 켠다.
+
+```bash
+cd ~/project/paragraphy            # 파이에서 클론한 위치
+cp -n .env.example .env
+nano .env                          # CLOUDFLARE_TUNNEL_TOKEN=eyJ... 붙여넣기
+docker compose -f docker-compose.prod.yml --profile cloudflare-named up -d
+docker compose -f docker-compose.prod.yml logs cloudflared-named | grep -i "registered"   # 연결 4줄 정도 나오면 성공
+```
+
+4. 대시보드에서 터널 상태가 **Healthy** 가 되면 Continue.
+5. 터널 → **Routes → Add route → Published application**
+   - Subdomain: `paragraphy`(또는 비워서 루트 도메인)
+   - Domain: 산 도메인
+   - Service URL: **`http://web:80`** (같은 compose 네트워크의 nginx 컨테이너. `localhost` 아님)
+
+이제 `https://paragraphy.<도메인>` 이 열린다. 이후 compose를 올릴 때는 항상 `--profile cloudflare-named` 를 붙인다.
+
+### 7-3. 앱 설정을 공개 주소로 바꾸기
+
+파이의 `backend/.env`:
+
+```
+OAUTH_REDIRECT_BASE_URL=https://paragraphy.<도메인>/api
+FRONTEND_URL=https://paragraphy.<도메인>
+CORS_ORIGIN=https://paragraphy.<도메인>
+```
+
+```bash
+docker compose -f docker-compose.prod.yml --profile cloudflare-named up -d --force-recreate backend
+```
+
+`OAUTH_REDIRECT_BASE_URL` 이 `https://` 로 시작하면 로그인 쿠키에 Secure 가 자동으로 붙는다.
+
+### 7-4. Google 콘솔
+
+1. Google Cloud 콘솔 → API 및 서비스 → **사용자 인증 정보** → OAuth 클라이언트
+   - 승인된 JavaScript 원본: `https://paragraphy.<도메인>`
+   - 승인된 리디렉션 URI: `https://paragraphy.<도메인>/api/auth/oauth/google/callback`
+   (SSH 터널로 시험하던 `http://localhost:8080/...` 줄은 남겨 둬도 된다)
+2. **OAuth 동의 화면 → 게시 상태** 가 "테스트"이면 등록한 테스트 사용자만 로그인된다.
+   포트폴리오로 공개하려면 **앱 게시(프로덕션)** 로 바꾼다. `openid email profile` 범위만 쓰므로 별도 심사는 필요 없다.
+3. 반영까지 몇 분 걸릴 수 있다.
+
+### 7-5. 확인
+
+- [ ] 휴대폰 LTE로 `https://paragraphy.<도메인>` → 랜딩 화면
+- [ ] 게스트 채점 + 튜터 채팅(WebSocket) 동작
+- [ ] Google 로그인 → 앱으로 돌아와 로그인됨
+- [ ] 파이 재부팅 후에도 자동으로 다시 열림 (`sudo reboot` 후 1~2분 뒤 접속)
+
+임시로 열어 볼 때는 `--profile cloudflare`(Quick Tunnel, 계정 불필요, 주소가 매번 바뀜)도 쓸 수 있다.
 
 ## 보안 메모
 
 - 게스트 AI 호출 한도(`GUEST_AI_DAILY_LIMIT`)와 rate limit은 그대로 적용된다.
 - 외부 공개 전에 OpenAI 대시보드에서 월 사용 한도를 걸어 둔다.
+- 레이트 리밋은 Cloudflare가 넣어 주는 `CF-Connecting-IP`(실제 접속자 IP)를 기준으로 동작한다.
 - `.env`는 git에 올리지 않는다. 파이 SSH는 키 로그인을 쓴다.
