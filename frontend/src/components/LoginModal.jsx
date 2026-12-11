@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import Brand from './Brand';
 import { OAUTH_PROVIDERS } from './OAuthButtons';
@@ -66,6 +67,9 @@ export default function LoginModal({ onGuestLogin }) {
         </button>
         <div className="login-hint">게스트는 AI 채점·튜터 기능을 하루 몇 번만 쓸 수 있어요.</div>
         <div className="login-error">{error}</div>
+        <div className="login-legal">
+          로그인하면 <Link to="/privacy">개인정보처리방침</Link>이 적용돼요.
+        </div>
       </div>
     </div>
   );
