@@ -15,7 +15,7 @@ uv 워크스페이스(Python 3.14) + Vite/React 프론트엔드.
 | `shared/` | backend ↔ agent 공용 입출력 계약 (`shared.schema`, `shared.protocol`) |
 | `frontend/` | Vite + React (react-router, recharts). API 호출은 `src/api/client.js`, 테마는 `src/styles/theme.css` |
 | `essay_problems/` | 기본 논술 문제·채점기준 원본 (서버 시작 시 DB로 시드) |
-| `docs/` | `DATABASE.md`, `OAUTH.md`, `DEMO.md` |
+| `docs/` | `DATABASE.md`, `OAUTH.md`, `DEMO.md`, `DEPLOY_PI.md`(라즈베리파이 배포, `docker-compose.prod.yml`) |
 
 ## 실행
 

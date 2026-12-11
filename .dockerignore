@@ -8,3 +8,10 @@
 **/.ruff_cache
 frontend/node_modules
 frontend/dist
+# 비밀값은 이미지에 굽지 않는다(실행 시 env_file로 주입)
+**/.env
+**/.env.*
+!**/.env.example
+# 실행 시 볼륨으로 붙이는 데이터
+agent/chroma_data
+db
