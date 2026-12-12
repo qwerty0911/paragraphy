@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import Brand from './Brand';
 import { OAUTH_PROVIDERS } from './OAuthButtons';
@@ -186,7 +187,9 @@ export default function Landing({ onGuestStart, onStart }) {
       </section>
 
       <footer className="landing-container landing-footer">
-        <span>© Paragraphy · 이어드림스쿨 프로젝트</span>
+        <span>
+          © Paragraphy · 이어드림스쿨 프로젝트 · <Link to="/privacy">개인정보처리방침</Link>
+        </span>
         <span>채점 결과는 참고용이며 실제 입시 결과와 다를 수 있어요.</span>
       </footer>
     </div>
