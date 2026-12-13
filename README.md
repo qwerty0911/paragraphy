@@ -3,7 +3,7 @@
 > 대학 논술 답안을 쓰면 LangGraph 에이전트가 채점 기준(루브릭)에 따라 항목별 점수와 피드백을 주고,
 > AI 튜터와 대화하며 고쳐 쓸 수 있는 한국어 논술 학습 서비스입니다.
 
-**🔗 라이브 데모: [paragraphy.bkkim.dev](https://paragraphy.bkkim.dev)** · Google 계정 또는 게스트로 바로 써볼 수 있습니다.
+**🔗 데모: [https://paragraphy.bkkim.dev](https://paragraphy.bkkim.dev)** · Google 계정 또는 게스트로 바로 써볼 수 있습니다.
 
 <!-- TODO(스크린샷): 대표 화면(채점 결과 화면 추천)을 docs/images/main.png 로 저장하세요. -->
 <p align="center">
@@ -184,4 +184,7 @@ cd frontend && npm ci && npm run build
 | [agent/README.md](agent/README.md) | 에이전트 구조, 채점 모델 벤치마크, RAG 평가, Langfuse |
 | [docs/OAUTH.md](docs/OAUTH.md) | Google OAuth(PKCE) 흐름과 설정 |
 | [docs/DATABASE.md](docs/DATABASE.md) | Postgres·Supabase 설정, Alembic, 시드, 데이터 이전 |
-| [docs/DEPLOY_PI.md](docs/DEPLOY_PI.md) | 라즈베리파이 배포, Cloudflare Tunnel, self-hosted runner |
+| [docs/DEPLOY_PI.md](docs/DEPLOY_PI.md) | 라즈베리파이 배포, Cloudflare Tunnel, GitHub Actions 자동 배포(CD) |
+| [docs/DEMO.md](docs/DEMO.md) | 터널로 외부 공개 데모 띄우기 |
+| [agent/README.md](agent/README.md) | LangGraph 에이전트 구조, 채점 모델 벤치마크, RAG 평가, Langfuse |
+
