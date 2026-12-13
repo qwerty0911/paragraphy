@@ -3,9 +3,7 @@
 > 대학 논술 답안을 쓰면 AI가 채점 기준(루브릭)에 따라 점수와 피드백을 주고,
 > 튜터와 대화하며 고쳐 쓸 수 있는 한국어 논술 학습 서비스입니다.
 
-<!-- TODO(데모): 데모 앱 주소가 정해지면 아래 두 줄의 주소를 바꾸고 이 주석을 지우세요. -->
-**🔗 데모: [데모 링크 준비 중](https://DEMO_URL_HERE)** · Google 계정 또는 게스트로 바로 써볼 수 있습니다.
-<!-- 예: **🔗 데모: [https://paragraphy.example.com](https://paragraphy.example.com)** -->
+**🔗 데모: [https://paragraphy.bkkim.dev](https://paragraphy.bkkim.dev)** · Google 계정 또는 게스트로 바로 써볼 수 있습니다.
 
 <!-- TODO(스크린샷): 대표 화면(채점 결과 화면 추천)을 docs/images/main.png 로 저장하세요. -->
 <p align="center">
@@ -174,5 +172,6 @@ cd frontend && npm ci && npm run build
 | --- | --- |
 | [docs/OAUTH.md](docs/OAUTH.md) | Google OAuth(PKCE) 흐름과 설정 |
 | [docs/DATABASE.md](docs/DATABASE.md) | Postgres·Supabase 설정, Alembic, 시드, 데이터 이전 |
+| [docs/DEPLOY_PI.md](docs/DEPLOY_PI.md) | 라즈베리파이 배포, Cloudflare Tunnel, GitHub Actions 자동 배포(CD) |
 | [docs/DEMO.md](docs/DEMO.md) | 터널로 외부 공개 데모 띄우기 |
 | [agent/README.md](agent/README.md) | LangGraph 에이전트 구조, 채점 모델 벤치마크, RAG 평가, Langfuse |
