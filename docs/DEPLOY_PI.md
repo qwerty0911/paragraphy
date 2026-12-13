@@ -143,15 +143,15 @@ with db_engine.connect() as c:
 ## 운영 명령
 
 ```bash
-# 코드 업데이트 반영
-git pull && docker compose -f docker-compose.prod.yml up -d --build
+# 코드 업데이트 반영 (보통은 §8 자동 배포가 한다. 수동으로 할 때만)
+git pull && docker compose -f docker-compose.prod.yml --profile cloudflare-named up -d --build
 
 # .env 만 바꿨을 때
-docker compose -f docker-compose.prod.yml up -d --force-recreate backend
+docker compose -f docker-compose.prod.yml --profile cloudflare-named up -d --force-recreate backend
 
 # 멈추기 / 다시 켜기
-docker compose -f docker-compose.prod.yml down
-docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml --profile cloudflare-named down
+docker compose -f docker-compose.prod.yml --profile cloudflare-named up -d
 
 # SD카드 정리 (오래된 이미지)
 docker image prune -f
@@ -170,20 +170,183 @@ docker compose -f docker-compose.prod.yml up -d --no-build
 
 `docker-compose.prod.yml` 에 `name: paragraphy` 가 있어서 폴더 이름이 달라도 이미지 이름이 같다.
 
-## 다음 단계: 외부 공개
+## 7. 외부 공개: 도메인 + Cloudflare Named Tunnel
 
-도메인을 Cloudflare에 연결하고 Named Tunnel을 쓴다. compose에 `cloudflared-named` 프로필이 준비돼 있다.
+공유기 포트포워딩 없이, 파이의 `cloudflared` 컨테이너가 Cloudflare로 나가는 연결을 만들어
+`https://paragraphy.bkkim.dev` 요청을 `web:80`(nginx)으로 넘긴다. HTTPS 인증서는 Cloudflare가 처리한다.
 
-1. Cloudflare Zero Trust → Networks → Tunnels → 터널 생성 → 토큰 복사. Public Hostname 서비스는 `http://web:80`.
-2. 루트 `.env` 에 `CLOUDFLARE_TUNNEL_TOKEN=<토큰>`.
-3. `docker compose -f docker-compose.prod.yml --profile cloudflare-named up -d`
-4. `backend/.env` 의 `OAUTH_REDIRECT_BASE_URL`, `FRONTEND_URL`, `CORS_ORIGIN` 을 `https://<도메인>` 기준으로 바꾸고,
-   Google 콘솔에 `https://<도메인>/api/auth/oauth/google/callback` 추가.
+### 7-1. 도메인 사기 (Cloudflare Registrar)
 
-임시로 열어 볼 때는 `--profile cloudflare`(Quick Tunnel, 주소가 매번 바뀜)도 쓸 수 있다.
+사용 중인 도메인: **`bkkim.dev`** (Cloudflare Registrar). 서비스는 서브도메인으로 나눈다 → 이 앱은 `paragraphy.bkkim.dev`.
+
+1. Cloudflare 대시보드 → **Domains → Register domains** 에서 검색 후 구매 (원가 판매).
+2. Cloudflare에서 산 도메인은 DNS가 자동으로 Cloudflare에 연결된다.
+   (다른 곳에서 샀다면 Cloudflare에 사이트 추가 → 안내된 네임서버 2개로 등록업체에서 변경 → Active 될 때까지 대기)
+
+### 7-2. 터널 만들기 (대시보드)
+
+1. **Networking → Tunnels → Create a tunnel** → 이름 `bk-pi` → Create.
+   터널은 파이 한 대당 하나만 만든다. 나중에 다른 서비스도 같은 터널에 Route(서브도메인)만 추가하면 된다.
+2. 설치 화면에서 **Docker** 를 고르면 `docker run ... --token eyJ...` 명령이 나온다. **`--token` 뒤 값만 복사** (명령은 실행하지 않는다).
+3. 파이의 프로젝트 루트에 토큰을 넣고 터널 컨테이너를 켠다.
+
+```bash
+cd ~/project/paragraphy            # 파이에서 클론한 위치
+cp -n .env.example .env
+nano .env                          # CLOUDFLARE_TUNNEL_TOKEN=eyJ... 붙여넣기
+docker compose -f docker-compose.prod.yml --profile cloudflare-named up -d
+docker compose -f docker-compose.prod.yml logs cloudflared-named | grep -i "registered"   # 연결 4줄 정도 나오면 성공
+```
+
+4. 대시보드에서 터널 상태가 **Healthy** 가 되면 Continue.
+5. 터널 → **Routes → Add route → Published application**
+   - Subdomain: `paragraphy`
+   - Domain: `bkkim.dev`
+   - Service URL: **`http://web:80`** (같은 compose 네트워크의 nginx 컨테이너. `localhost` 아님)
+
+이제 `https://paragraphy.bkkim.dev` 가 열린다. (`.dev`는 브라우저가 HTTPS만 허용하는 도메인인데, 인증서는 Cloudflare가 자동으로 붙여 준다.) 이후 compose를 올릴 때는 항상 `--profile cloudflare-named` 를 붙인다.
+
+### 7-3. 앱 설정을 공개 주소로 바꾸기
+
+파이의 `backend/.env`:
+
+```
+OAUTH_REDIRECT_BASE_URL=https://paragraphy.bkkim.dev/api
+FRONTEND_URL=https://paragraphy.bkkim.dev
+CORS_ORIGIN=https://paragraphy.bkkim.dev
+```
+
+```bash
+docker compose -f docker-compose.prod.yml --profile cloudflare-named up -d --force-recreate backend
+```
+
+`OAUTH_REDIRECT_BASE_URL` 이 `https://` 로 시작하면 로그인 쿠키에 Secure 가 자동으로 붙는다.
+
+### 7-4. Google 콘솔
+
+1. Google Cloud 콘솔 → API 및 서비스 → **사용자 인증 정보** → OAuth 클라이언트
+   - 승인된 JavaScript 원본: `https://paragraphy.bkkim.dev`
+   - 승인된 리디렉션 URI: `https://paragraphy.bkkim.dev/api/auth/oauth/google/callback`
+   (SSH 터널로 시험하던 `http://localhost:8080/...` 줄은 남겨 둬도 된다)
+2. **OAuth 동의 화면 → 게시 상태** 가 "테스트"이면 등록한 테스트 사용자만 로그인된다.
+   포트폴리오로 공개하려면 **앱 게시(프로덕션)** 로 바꾼다. `openid email profile` 범위만 쓰므로 별도 심사는 필요 없다.
+3. 반영까지 몇 분 걸릴 수 있다.
+
+### 7-5. 확인
+
+- [ ] 휴대폰 LTE로 `https://paragraphy.bkkim.dev` → 랜딩 화면
+- [ ] 게스트 채점 + 튜터 채팅(WebSocket) 동작
+- [ ] Google 로그인 → 앱으로 돌아와 로그인됨
+- [ ] 파이 재부팅 후에도 자동으로 다시 열림 (`sudo reboot` 후 1~2분 뒤 접속)
+
+임시로 열어 볼 때는 `--profile cloudflare`(Quick Tunnel, 계정 불필요, 주소가 매번 바뀜)도 쓸 수 있다.
+
+## 8. 자동 배포 (CD): GitHub Actions self-hosted runner
+
+`main` 에 push 하면 CI(`ci.yml`)가 돌고, **통과했을 때만** 파이가 새 코드를 받아 다시 빌드·재시작한다.
+워크플로는 `.github/workflows/deploy.yml`.
+
+```
+git push main ─▶ GitHub Actions: CI (ruff · pytest · 프론트 빌드 · 도커 빌드)
+                     │ 성공
+                     ▼
+                 Deploy 워크플로 ─(작업 대기열)─▶ 파이의 runner (GitHub 로 나가는 연결만 사용)
+                                                    ├ git fetch + fast-forward (main)
+                                                    ├ docker compose ... --profile cloudflare-named up -d --build --wait
+                                                    ├ 헬스체크: 127.0.0.1:8080/api/docs, https://paragraphy.bkkim.dev/api/docs
+                                                    └ 실패하면 이전 커밋으로 되돌려 다시 띄움
+```
+
+**왜 self-hosted runner 인가**
+
+- 파이는 집 공유기 뒤에 있어서 GitHub 가 SSH 로 들어올 수 없다. 포트포워딩이나 SSH 키를 GitHub 에 맡기는 대신,
+  파이의 runner 가 GitHub 에 **먼저 연결해서 일감을 받아 간다**(long polling, HTTPS 443 아웃바운드만).
+- 비밀값(`backend/.env`, `agent/.env`, 루트 `.env` 의 터널 토큰)은 파이에만 있고 GitHub Secrets 에 올리지 않는다.
+  배포는 `.env` 가 있는 기존 클론(`~/project/paragraphy`)에서 그대로 `git pull` + `compose up` 을 하는 것이다.
+- 빌드도 파이(arm64)에서 하므로 멀티 아키텍처 이미지나 레지스트리가 필요 없다. (대신 빌드가 느리다. 캐시가 있으면 몇 분)
+
+### 8-1. 파이를 `main` 기준으로 맞추기 (한 번만)
+
+자동 배포는 `main` 만 배포한다. `dev` 를 `main` 에 병합한 뒤 파이도 `main` 으로 옮긴다.
+
+```bash
+cd ~/project/paragraphy
+git status                      # 추적 파일에 변경이 없어야 한다 (.env 는 안 보이는 게 정상)
+git fetch origin
+git switch main                 # 로컬 main 이 없으면 origin/main 을 따라가는 브랜치가 생긴다
+git pull --ff-only
+```
+
+### 8-2. 저장소 보안 설정 (공개 저장소라서 꼭)
+
+공개 저장소의 self-hosted runner 는 **남이 보낸 PR 이 워크플로를 바꿔 내 파이에서 코드를 돌리는 것**이 가장 큰 위험이다.
+
+1. GitHub 저장소 → **Settings → Actions → General → Fork pull request workflows from outside collaborators**
+   → **Require approval for all external contributors** 선택 → Save.
+   외부인의 PR 은 내가 승인하기 전까지 어떤 워크플로도 돌지 않는다.
+2. 같은 화면의 **Workflow permissions** 는 **Read repository contents** 로 둔다.
+3. (선택) **Settings → Environments → production** 은 첫 배포 때 자동으로 생긴다.
+   **Deployment branches** 를 `main` 만으로 제한하면 다른 브랜치에서 수동 배포를 눌러도 막힌다.
+
+### 8-3. runner 설치 (파이에서, 한 번만)
+
+1. GitHub 저장소 → **Settings → Actions → Runners → New self-hosted runner** → **Linux / ARM64**.
+2. 화면의 **Download** 명령을 파이에서 그대로 실행한다. 프로젝트 클론과 섞이지 않게 별도 폴더에 둔다.
+
+```bash
+mkdir -p ~/actions-runner && cd ~/actions-runner
+# 화면에 나온 curl -o ... / tar xzf ... 두 줄을 복사해서 실행 (버전은 화면 기준)
+```
+
+3. **Configure** 명령에 이름과 라벨을 붙여 실행한다. 토큰은 1시간짜리 일회용이라 커밋하거나 공유할 필요가 없다.
+
+```bash
+./config.sh --url https://github.com/qwerty0911/paragraphy --token <화면의_토큰> \
+  --name bk-pi --labels pi --unattended
+```
+
+   - `--labels pi`: 워크플로의 `runs-on: [self-hosted, linux, ARM64, pi]` 와 맞추는 라벨. 이 라벨이 없으면 작업이 계속 대기한다.
+   - `self-hosted`, `Linux`, `ARM64` 라벨은 자동으로 붙는다.
+
+4. 서비스로 등록해서 재부팅해도 자동으로 켜지게 한다. (`./run.sh` 는 터미널을 닫으면 꺼진다)
+
+```bash
+sudo ./svc.sh install bk        # bk 사용자로 실행 (docker 그룹이라 sudo 없이 docker 사용 가능)
+sudo ./svc.sh start
+sudo ./svc.sh status            # active (running) 이면 성공
+```
+
+5. GitHub 의 Runners 화면에서 `bk-pi` 가 **Idle** 로 보이면 준비 끝.
+
+확인: `groups` 에 `docker` 가 있어야 한다. 없으면 `sudo usermod -aG docker bk` 후 `sudo ./svc.sh stop && sudo ./svc.sh start`.
+
+### 8-4. 첫 배포 확인
+
+- 저장소 → **Actions → Deploy (Raspberry Pi) → Run workflow** (수동 실행, `main`) 또는 `main` 에 아무 커밋이나 push.
+- 실행 로그에서 단계별로 확인: 배포할 커밋 확인 → 코드 갱신 → 빌드 & 재시작 → 헬스체크.
+- 파이에서 보기: `journalctl -u 'actions.runner.*' -f` (runner 로그), `docker compose -f docker-compose.prod.yml ps`.
+
+### 8-5. 동작 규칙과 문제 해결
+
+| 상황 | 동작 |
+| --- | --- |
+| PR, `dev` push | CI 만 돈다. 배포 안 함 |
+| `main` push, CI 실패 | 배포 안 함 |
+| 배포 중 또 push | 앞 배포가 끝날 때까지 기다렸다가 이어서 (`concurrency`) |
+| 파이에서 추적 파일을 직접 고쳐 둠 | 덮어쓰지 않고 실패. 파이에서 `git status` 로 정리 |
+| 빌드·헬스체크 실패 | backend 로그를 남기고 이전 커밋으로 `reset --hard` 후 다시 띄움 |
+
+- **작업이 "Waiting for a runner" 에서 멈춤** → runner 가 꺼졌거나 라벨 `pi` 가 없다. `sudo ./svc.sh status`, Runners 화면의 라벨 확인.
+- **`permission denied ... docker.sock`** → runner 사용자가 docker 그룹이 아니다 (8-3 확인 줄).
+- **Not possible to fast-forward** → 파이의 `main` 이 GitHub 와 갈라졌다. 파이에서 `git log origin/main..main` 으로 확인하고 정리.
+- **바깥 헬스체크만 실패** → 터널 문제. `docker compose -f docker-compose.prod.yml logs cloudflared-named`.
+- 클론 위치가 `~/project/paragraphy` 가 아니면 저장소 **Settings → Secrets and variables → Actions → Variables** 에 `DEPLOY_DIR` 을 추가한다.
+- runner 지우기: `sudo ./svc.sh stop && sudo ./svc.sh uninstall && ./config.sh remove --token <Runners 화면의 제거 토큰>`.
 
 ## 보안 메모
 
 - 게스트 AI 호출 한도(`GUEST_AI_DAILY_LIMIT`)와 rate limit은 그대로 적용된다.
 - 외부 공개 전에 OpenAI 대시보드에서 월 사용 한도를 걸어 둔다.
+- 레이트 리밋은 Cloudflare가 넣어 주는 `CF-Connecting-IP`(실제 접속자 IP)를 기준으로 동작한다.
 - `.env`는 git에 올리지 않는다. 파이 SSH는 키 로그인을 쓴다.
+- 자동 배포 runner 는 외부인 PR 승인 필수 설정(§8-2)과 함께 쓴다. 라벨은 작업을 고르는 이름일 뿐 보안 장치가 아니므로, 남의 PR 이 runner 에서 돌지 못하게 막는 건 그 승인 설정이다.

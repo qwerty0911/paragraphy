@@ -14,6 +14,7 @@ import ComparisonPage from './pages/ComparisonPage';
 import HistoryPage from './pages/HistoryPage';
 import LandingPage from './pages/LandingPage';
 import OAuthCallbackPage from './pages/OAuthCallbackPage';
+import PrivacyPage from './pages/PrivacyPage';
 import ProblemsPage from './pages/ProblemsPage';
 import SessionPage from './pages/SessionPage';
 import WeeklyReportDetailPage from './pages/WeeklyReportDetailPage';
@@ -294,6 +295,7 @@ function ParagraphyApp() {
     <Routes>
       <Route path="/" element={<LandingPage user={user} onGuestLogin={actions.guestLogin} />} />
       <Route path="/oauth/callback" element={<OAuthCallbackPage onLogin={setUser} />} />
+      <Route path="/privacy" element={<PrivacyPage />} />
       <Route
         path="/*"
         element={
