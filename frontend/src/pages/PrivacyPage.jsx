@@ -2,8 +2,8 @@ import { Link } from 'react-router-dom';
 import Brand from '../components/Brand';
 
 // TODO(bk): 게시 전에 운영자 이름과 문의 이메일을 채운다.
-const OPERATOR = 'TODO: 운영자 이름';
-const CONTACT_EMAIL = 'TODO: 문의 이메일';
+const OPERATOR = '김범기';
+const CONTACT_EMAIL = 'qwerty960911@gmail.com';
 const EFFECTIVE_DATE = '2026년 12월 11일';
 
 const PROCESSORS = [

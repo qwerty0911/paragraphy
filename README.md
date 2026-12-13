@@ -1,86 +1,140 @@
 # Paragraphy · AI 논술 채점·튜터링 서비스
 
-> 대학 논술 답안을 쓰면 AI가 채점 기준(루브릭)에 따라 점수와 피드백을 주고,
-> 튜터와 대화하며 고쳐 쓸 수 있는 한국어 논술 학습 서비스입니다.
+> 대학 논술 답안을 쓰면 LangGraph 에이전트가 채점 기준(루브릭)에 따라 항목별 점수와 피드백을 주고,
+> AI 튜터와 대화하며 고쳐 쓸 수 있는 한국어 논술 학습 서비스입니다.
 
-<!-- TODO(데모): 데모 앱 주소가 정해지면 아래 두 줄의 주소를 바꾸고 이 주석을 지우세요. -->
-**🔗 데모: [데모 링크 준비 중](https://DEMO_URL_HERE)** · Google 계정 또는 게스트로 바로 써볼 수 있습니다.
-<!-- 예: **🔗 데모: [https://paragraphy.example.com](https://paragraphy.example.com)** -->
+**🔗 라이브 데모: [paragraphy.bkkim.dev](https://paragraphy.bkkim.dev)** · Google 계정 또는 게스트로 바로 써볼 수 있습니다.
 
 <!-- TODO(스크린샷): 대표 화면(채점 결과 화면 추천)을 docs/images/main.png 로 저장하세요. -->
 <p align="center">
   <img src="docs/images/main.png" alt="Paragraphy 채점 결과 화면" width="860">
 </p>
 
+| 항목 | 내용 |
+| --- | --- |
+| 프로젝트 | 이어드림스쿨 최종 프로젝트 (팀) → 수료 후 개인 레포에서 단독으로 서비스화 |
+| 원본 레포 | [bookyoulove/paragraphy](https://github.com/bookyoulove/paragraphy) (팀) |
+| 팀 내 담당 | <!-- TODO(담당 범위): 팀 프로젝트 당시 맡은 부분을 적으세요. --> _작성 예정_ |
+| 수료 후 개선 | 인증·보안, PostgreSQL 이관, LLM 안정화, CI/CD, 라즈베리파이 셀프 호스팅 배포, UI 리디자인 (전부 단독) |
+
+**목차**: [AI 파이프라인](#1-ai-파이프라인) · [평가](#2-평가) · [백엔드와 인프라](#3-백엔드와-인프라) · [기술 스택](#기술-스택) · [실행 방법](#실행-방법) · [문서](#문서)
 
 ---
 
-## 주요 기능
+## 1. AI 파이프라인
 
-- **AI 채점**: 대학별 기출 문제와 채점 기준에 따라 답안을 항목별로 점수 매기고 근거와 피드백을 줍니다. 맞춤법 검사(바른 API) 결과도 함께 보여줍니다.
-- **AI 튜터**: 채점 결과를 바탕으로 튜터와 실시간 대화(WebSocket 스트리밍)를 합니다. 가드레일이 부적절한 입력과 "대신 써 달라"는 요청을 막습니다.
-- **문제 추천**: 키워드로 기출 제시문을 찾는 하이브리드 RAG(ChromaDB + 키워드 검색)로 연습할 문제를 추천합니다.
-- **주간 분석 리포트**: 최근 답안을 모아 강점·약점을 분석한 리포트를 만들고, 매주 메일로 보냅니다.
+기능마다 LangGraph 그래프를 하나씩 두고, FastAPI는 `shared` 패키지의 입출력 계약(Protocol)으로만 에이전트를 호출합니다.
 
-<!-- TODO(스크린샷): 기능별 화면을 docs/images/ 에 넣고 아래 표의 파일명을 맞추세요. -->
-| 채점 결과 | 튜터 채팅 | 주간 분석 |
-| --- | --- | --- |
-| ![채점](docs/images/grading.png) | ![튜터](docs/images/tutor.png) | ![주간 분석](docs/images/weekly.png) |
+| 그래프 | 하는 일 |
+| --- | --- |
+| **채점** (`grading`) | 입력 검증 → 맞춤법 검사와 채점을 병렬 실행 → 출력 검증 |
+| **튜터** (`tutor`) | 채점 결과를 맥락으로 학생 질문에 답합니다. WebSocket으로 토큰 단위 스트리밍 |
+| **문제 추천** (`recommend`) | 키워드로 기출 제시문을 찾는 하이브리드 RAG, 맞는 문제가 없으면 새 문제 생성 |
+| **루브릭 생성** (`rubric`) | 문제와 해설에서 채점 기준을 구조화된 형태로 만듭니다 |
+| **주간 리포트** (`skill_report`) | 최근 답안을 모아 강점·약점을 분석하고 매주 메일로 보냅니다 |
 
----
-
-## 아키텍처
+### 채점 그래프
 
 ```mermaid
 flowchart LR
-    User([사용자 브라우저])
-
-    subgraph FE[Frontend]
-        React[React + Vite<br/>react-router · recharts]
-    end
-
-    subgraph BE[Backend · FastAPI]
-        API[REST API<br/>/auth · /problems · /results · /skill-reports]
-        WS[Tutor WebSocket<br/>스트리밍]
-        Auth[JWT · Google OAuth PKCE<br/>게스트 · Rate limit]
-        Sched[주간 리포트 스케줄러]
-    end
-
-    subgraph AG[Agent · LangGraph]
-        Grading[채점 그래프]
-        Tutor[튜터 그래프]
-        Rubric[루브릭 생성]
-        Recommend[문제 추천 RAG]
-        Report[주간 리포트]
-        Guard[가드레일 노드]
-    end
-
-    DB[(PostgreSQL<br/>Supabase / 로컬)]
-    Chroma[(ChromaDB<br/>제시문 벡터)]
-    LLM[[OpenAI 호환 LLM<br/>스트리밍]]
-    Bareun[[바른 맞춤법 API]]
-    Langfuse[[Langfuse<br/>트레이싱·프롬프트]]
-    Google[[Google OAuth]]
-    SMTP[[SMTP 메일]]
-
-    User -->|/api| React
-    React -->|HTTP /api| API
-    React <-->|WebSocket| WS
-    API --- Auth
-    Auth <--> Google
-    API --> AG
-    WS --> Tutor
-    Sched --> Report
-    Sched --> SMTP
-    API <--> DB
-    Recommend --> Chroma
-    Grading --> Bareun
-    AG --> LLM
-    AG -.-> Langfuse
+    S([START]) --> SV[supervisor<br/>루브릭·답안 검증]
+    SV -->|오류| E([END])
+    SV --> GI[guardrail_input<br/>위험 입력·프롬프트 인젝션 차단]
+    GI -->|차단| E
+    GI --> ST[grading_start]
+    ST --> GR[grammar_agent<br/>바른 맞춤법 API]
+    ST --> GA[grading_agent<br/>LLM 3회 병렬 채점 → 항목별 중위값]
+    GR --> GO[guardrail_output<br/>대필 수준 피드백 감지]
+    GA --> GO
+    GO --> E
 ```
 
-- 브라우저는 `/api` 하나로만 요청하고, Vite 개발 서버(운영에서는 nginx)가 백엔드로 넘깁니다. 그래서 주소 하나로 프론트, API, WebSocket이 모두 동작합니다.
-- `backend`(FastAPI)와 `agent`(LangGraph)는 uv 워크스페이스의 별도 패키지이고, 둘 사이의 입출력 계약은 `shared` 패키지에 둡니다.
+### 설계 포인트
+
+- **채점 편차 줄이기**: 같은 답안을 `AI_CLOUD_GRADING_REPLICAS`(기본 3)번 `asyncio.gather`로 동시에 채점하고, 항목별 **중위값**을 점수로 씁니다. 설명은 중위값에 가장 가까운 채점 결과에서 가져옵니다. 동시에 보내므로 대기 시간은 1회 호출 수준입니다.
+- **구조화 출력 + 재시도**: 모든 LLM 응답은 Pydantic 스키마로 받고(`with_structured_output`), 일시적 오류와 스키마 불일치는 `tenacity` 지수 백오프로 재시도합니다.
+- **가드레일은 fail-open**: 입력 가드레일은 민감한 사회 이슈를 논제로 다루는 답안은 통과시키고, 실제 위협·자해 토로·프롬프트 인젝션만 막습니다. 출력 가드레일은 피드백이 "방향 안내"를 넘어 그대로 베낄 수 있는 문단을 써 주는지 검사합니다. 가드레일 호출이 실패해도 채점 전체가 실패하지 않게 통과 처리합니다.
+- **하이브리드 RAG**: 키워드 정확 일치 결과를 먼저 두고, ChromaDB 벡터 검색 결과를 중복 제거해 뒤에 붙입니다.
+- **스트리밍**: 모든 LLM 호출을 스트리밍으로 받아, 게이트웨이의 비스트리밍 응답 토큰 제한에 걸리지 않게 했습니다. 튜터는 WebSocket으로 `chunk / done / blocked / error` 메시지를 보냅니다.
+- **관측성과 프롬프트 관리 (Langfuse)**: 요청마다 trace를 만들고 노드마다 span을 남기며, `user_id`·`session_id`로 필터링할 수 있습니다. 시스템 프롬프트는 Langfuse Prompt Management에서 버전 관리하고, Langfuse가 없으면 로컬 템플릿으로 동작합니다.
+
+---
+
+## 2. 평가
+
+평가 스크립트는 `agent/scripts/`에 있고, 결과는 gitignore된 `dataset/`에 저장됩니다. 자세한 방법은 [agent/README.md](agent/README.md)를 참고하세요.
+
+| 평가 | 방법 | 결과 |
+| --- | --- | --- |
+| 채점 모델 비교 | 국립국어원(NIKL) 쓰기 채점 골든셋에서 사람 채점자 2명의 항목별 중위값과 비교. DeepEval 사용자 정의 metric, 모델·temperature·replica 조합별 실행 | <!-- TODO(평가 결과): 총점 MAE, 구조화 출력 성공률, 평균 지연시간 --> 총점 MAE `TODO` · 구조화 출력 성공률 `TODO` |
+| 문제 추천 RAG | 7개 주제 골든셋, Ragas `context_precision` / `context_recall`. 하이브리드 검색과 키워드만 쓰는 기준선 비교 | <!-- TODO(평가 결과): 두 전략의 precision / recall --> hybrid `TODO` vs keyword `TODO` |
+
+<!-- TODO(평가 그래프): visualize_grading.py 로 만든 리포트의 정확도-지연시간 산점도를 docs/images/eval.png 로 넣으면 좋습니다. -->
+
+---
+
+## 3. 백엔드와 인프라
+
+수료 후 개인 레포로 옮겨, **실제로 외부에 공개해 운영할 수 있는 서비스**를 목표로 혼자 개선했습니다.
+
+```mermaid
+flowchart LR
+    User([브라우저]) -->|HTTPS| CF[Cloudflare<br/>paragraphy.bkkim.dev]
+
+    subgraph Pi[Raspberry Pi · Docker Compose]
+        Tunnel[cloudflared<br/>Named Tunnel]
+        Web[nginx<br/>정적 파일 + /api 프록시]
+        API[FastAPI<br/>REST + WebSocket]
+        Agent[LangGraph 에이전트]
+        Chroma[(ChromaDB)]
+        Runner[GitHub Actions<br/>self-hosted runner]
+    end
+
+    CF <-->|아웃바운드 연결만| Tunnel
+    Tunnel --> Web --> API --> Agent
+    Agent --> Chroma
+    API --> DB[(Supabase<br/>PostgreSQL)]
+    API <--> Google[[Google OAuth]]
+    Agent --> LLM[[OpenAI 호환 LLM]]
+    Agent --> Bareun[[바른 맞춤법 API]]
+    Agent -.-> Langfuse[[Langfuse]]
+    GH[GitHub Actions CI] -.->|main 통과 시| Runner
+```
+
+### 인증과 보안
+
+- **문제**: 원래 로그인은 비밀번호 없이 사용자 이름을 base64로 인코딩한 값을 토큰으로 썼습니다. 이름만 알면 누구든 다른 사람으로 로그인해 답안과 리포트를 볼 수 있었고, 서버의 `git pull`을 실행하는 배포 웹훅도 인증 없이 열려 있었습니다.
+- **해결**
+  - 서명·만료를 검증하는 **JWT**(HS256, `Authorization: Bearer`)로 바꿨습니다. 헤더를 못 싣는 WebSocket은 토큰을 쿼리로 받아 같은 검증 로직을 씁니다.
+  - **Google OAuth**: Authorization Code + **PKCE**, `state` 쿠키로 CSRF 방지. 토큰을 URL에 노출하지 않도록 60초짜리 **일회용 교환 코드**를 거쳐 JWT를 발급합니다. 계정은 Google `sub`로 연결하고 이메일만으로 자동 병합하지 않습니다.
+  - **게스트 로그인**과 **LLM 비용 보호**: 게스트의 AI 호출을 24시간당 `GUEST_AI_DAILY_LIMIT`회로 제한하고, 게스트 생성·OAuth 시작·신규 계정 생성에 IP 기준 슬라이딩 윈도 속도 제한을 걸었습니다.
+  - 배포 웹훅은 GitHub `X-Hub-Signature-256`을 `hmac.compare_digest`로 검증합니다.
+  - 비밀번호를 저장하지 않도록 아이디/비밀번호 로그인은 없애고 Google + 게스트만 남겼습니다.
+
+### 데이터베이스: SQLite → PostgreSQL(Supabase) + Alembic
+
+- **문제**: 컨테이너 안 SQLite 파일 하나에 데이터가 있어 배포·백업에 불리했고, 스키마 변경 이력이 없었습니다.
+- **해결**: `DATABASE_URL` 하나로 SQLite / 로컬 Postgres / Supabase를 전환합니다. **Alembic**으로 스키마를 관리하고 서버 시작 시 `upgrade head`를 자동 실행합니다. 기본 논술 문제는 `essay_problems/`에서 **멱등 시드**(없을 때만 삽입)해 DB를 초기화해도 중복 없이 항상 들어갑니다. 기존 데이터는 일회성 이전 스크립트(`--dry-run` 지원)로 옮겼습니다.
+
+### LLM 안정성
+
+- **문제**: 긴 답안 채점이 응답이 잘려 실패했습니다. 원인은 게이트웨이의 비스트리밍 응답 2,000토큰 제한과 최대 토큰 미지정이었습니다.
+- **해결**: 최대 토큰(`AI_CLOUD_MAX_TOKENS`)을 명시하고 모든 LLM 호출을 스트리밍으로 바꿔 긴 답안도 끝까지 채점됩니다.
+
+### CI/CD와 셀프 호스팅 배포
+
+- **CI** ([ci.yml](.github/workflows/ci.yml)): PR과 `main` 푸시마다 Ruff lint/format, 백엔드 pytest, 프론트 빌드, Docker 이미지 빌드.
+- **CD** ([deploy.yml](.github/workflows/deploy.yml)): `main`의 CI가 통과하면 라즈베리파이의 self-hosted runner가 fast-forward로 코드를 받고, `docker compose up --build --wait` 후 내부·공개 주소 헬스체크를 합니다. 실패하면 직전 커밋으로 자동 롤백합니다.
+- **배포**: 비용을 들이지 않으려고 집의 라즈베리파이(ARM64)에서 운영합니다. Cloudflare Named Tunnel은 파이에서 바깥으로 나가는 연결만 쓰므로 공유기 포트를 열지 않습니다. DB는 Supabase에 두어 파이에는 상태가 거의 없습니다.
+
+### UI/UX
+
+- 새 디자인 테마로 랜딩, 문제 선택, 채점 결과, 주간 분석 화면을 다시 구성하고 모바일 사이드바를 추가했습니다. Google OAuth 동의 화면용 개인정보처리방침 페이지(`/privacy`)도 추가했습니다.
+
+<!-- TODO(스크린샷): 기능별 화면을 docs/images/ 에 넣으세요. -->
+| 채점 결과 | 튜터 채팅 | 주간 분석 |
+| --- | --- | --- |
+| ![채점](docs/images/grading.png) | ![튜터](docs/images/tutor.png) | ![주간 분석](docs/images/weekly.png) |
 
 ---
 
@@ -88,57 +142,12 @@ flowchart LR
 
 | 영역 | 사용 기술 |
 | --- | --- |
-| AI / LLM | LangGraph, LangChain, OpenAI 호환 API(스트리밍), ChromaDB(하이브리드 RAG), Langfuse, bareunpy, tenacity |
-| AI 평가 | Ragas(RAG 검색 평가), DeepEval(채점 모델 비교) |
+| AI / LLM | LangGraph, LangChain, OpenAI 호환 API(스트리밍), ChromaDB, Langfuse, bareunpy, tenacity |
+| AI 평가 | DeepEval, Ragas, Plotly |
 | Backend | Python 3.14, FastAPI, SQLModel(SQLAlchemy), Alembic, PyJWT, httpx |
-| Database | PostgreSQL 17 (로컬 Docker / Supabase) |
+| Database | PostgreSQL 17 (Supabase / 로컬 Docker) |
 | Frontend | React, Vite, React Router, Recharts |
-| 인프라 | Docker Compose, GitHub Actions(CI), uv 워크스페이스, Ruff |
-
----
-
-
-### 1. 인증과 보안: 누구나 접근 가능한 API → 실제 로그인과 남용 방지
-
-- **문제**: 원래 로그인은 비밀번호 없이 사용자 이름을 base64로 인코딩한 값을 토큰으로 썼습니다. 이름만 알면 누구든 다른 사람으로 로그인해 답안과 리포트를 볼 수 있었고, 서버의 `git pull`을 실행하는 배포 웹훅도 인증 없이 열려 있었습니다.
-- **해결**
-  - 서명·만료를 검증하는 **JWT**(HS256, `Authorization: Bearer`)로 바꿨습니다. 브라우저가 헤더를 못 싣는 WebSocket은 토큰을 쿼리로 받아 같은 검증 로직을 씁니다.
-  - **Google OAuth 로그인**: Authorization Code + **PKCE**, `state` 쿠키로 CSRF 방지, 토큰을 URL에 노출하지 않도록 60초짜리 **일회용 교환 코드**를 거쳐 JWT를 발급합니다. 계정은 Google `sub`로 연결하고 이메일만으로 자동 병합하지 않습니다. ([docs/OAUTH.md](docs/OAUTH.md))
-  - **게스트 로그인**: 가입 없이 체험할 수 있게 하되, LLM 비용을 막기 위해 게스트의 AI 호출을 24시간당 `GUEST_AI_DAILY_LIMIT`회로 제한합니다.
-  - **Rate limit**: 게스트 생성, OAuth 로그인 시작, 신규 계정 생성에 IP 기준 슬라이딩 윈도 속도 제한을 걸었습니다.
-  - **배포 웹훅 HMAC 검증**: GitHub `X-Hub-Signature-256`을 `hmac.compare_digest`로 검증합니다.
-  - 비밀번호를 저장하지 않도록 아이디/비밀번호 로그인은 제거하고 Google + 게스트만 남겼습니다.
-- **결과**: 인증·OAuth 흐름을 `pytest`로 검증합니다(`backend/tests/test_auth.py`, `test_oauth.py`).
-
-### 2. 데이터베이스: SQLite 파일 → PostgreSQL(Supabase) + Alembic
-
-- **문제**: 컨테이너 안의 SQLite 파일 하나에 데이터가 있어 배포·백업·동시 접속에 불리했고, 스키마 변경 이력이 없었습니다.
-- **해결**
-  - `DATABASE_URL` 하나로 SQLite / 로컬 Postgres / Supabase를 전환하도록 정리했습니다.
-  - **Alembic**을 도입해 스키마를 마이그레이션으로 관리하고, 서버 시작 시 `upgrade head`를 자동 실행합니다. 기존 SQLite DB는 baseline으로 stamp합니다.
-  - 기본 논술 문제는 `essay_problems/`에서 **멱등 시드**(없을 때만 삽입)해, DB를 초기화해도 중복 없이 항상 들어가게 했습니다.
-  - 기존 데이터를 옮기는 일회성 스크립트(`--dry-run` 지원)를 만들었습니다.
-- **결과**: 시드 멱등성을 테스트로 확인합니다(`backend/tests/test_db_seed.py`). ([docs/DATABASE.md](docs/DATABASE.md))
-
-### 3. LLM 안정성: 긴 답안 채점 실패 → 스트리밍 호출
-
-- **문제**: 긴 답안을 채점하면 응답이 잘려 실패했습니다. 원인은 게이트웨이의 비스트리밍 응답 2,000토큰 제한과 최대 토큰 미지정이었습니다.
-- **해결**: 최대 토큰(`AI_CLOUD_MAX_TOKENS`)을 명시하고, 모든 LLM 호출을 **스트리밍**으로 받아 조립하도록 바꿨습니다(`AI_CLOUD_STREAMING`으로 전환 가능).
-- **결과**: 긴 답안도 채점이 끝까지 완료됩니다.
-
-### 4. CI: 수동 확인 → GitHub Actions
-
-- PR과 `main` 푸시마다 **Ruff lint/format 검사, 백엔드 pytest, 프론트 빌드, Docker 이미지 빌드**를 자동으로 돌립니다. ([.github/workflows/ci.yml](.github/workflows/ci.yml))
-
-### 5. UI/UX 리디자인
-
-- 새 디자인 테마(흰 사이드바)를 적용하고 랜딩, 문제 선택, 채점 결과, 주간 분석 화면을 다시 구성했습니다.
-- 모바일 사이드바 토글을 추가하고, 결과 패널 탭이 길면 아래가 잘리던 문제를 고쳤습니다.
-
-### 그 밖의 수정
-
-- 주간 리포트를 직접 만들 때 최근 7일 기준으로 집계하도록 수정
-- 메일 발송 실패 원인을 로그로 남기고 465(SSL) 포트 지원
+| Infra | Docker Compose, nginx, Cloudflare Tunnel, Raspberry Pi, GitHub Actions(CI/CD), uv 워크스페이스, Ruff |
 
 ---
 
@@ -172,7 +181,7 @@ cd frontend && npm ci && npm run build
 
 | 문서 | 내용 |
 | --- | --- |
+| [agent/README.md](agent/README.md) | 에이전트 구조, 채점 모델 벤치마크, RAG 평가, Langfuse |
 | [docs/OAUTH.md](docs/OAUTH.md) | Google OAuth(PKCE) 흐름과 설정 |
 | [docs/DATABASE.md](docs/DATABASE.md) | Postgres·Supabase 설정, Alembic, 시드, 데이터 이전 |
-| [docs/DEMO.md](docs/DEMO.md) | 터널로 외부 공개 데모 띄우기 |
-| [agent/README.md](agent/README.md) | LangGraph 에이전트 구조, 채점 모델 벤치마크, RAG 평가, Langfuse |
+| [docs/DEPLOY_PI.md](docs/DEPLOY_PI.md) | 라즈베리파이 배포, Cloudflare Tunnel, self-hosted runner |
