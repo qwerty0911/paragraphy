@@ -134,6 +134,7 @@ async def generate_weekly_reports_for_period(
     from backend.orm.crud import CRUDCoachMessage, CRUDUser
     from backend.orm.session import db_engine
     from backend.schema.coach_message import CoachMessageCreate
+    from backend.services.ai_usage import track_ai_request
     from backend.services.email import (
         render_weekly_report_html,
         send_weekly_report_email,
@@ -148,14 +149,21 @@ async def generate_weekly_reports_for_period(
 
         for user in user_db.get_multi(limit=10_000):
             try:
-                report = await create_weekly_report(
+                # 정기 리포트는 사용자가 직접 부른 게 아니므로 한도에서 빼고 기록만 한다.
+                async with track_ai_request(
                     user.id,
-                    period_start,
-                    period_end,
-                    result_db,
-                    report_db,
-                    agent,
-                )
+                    "weekly_report_scheduled",
+                    enforce_quota=False,
+                    keep_empty=False,
+                ):
+                    report = await create_weekly_report(
+                        user.id,
+                        period_start,
+                        period_end,
+                        result_db,
+                        report_db,
+                        agent,
+                    )
                 if report is None or not user.email:
                     continue
 

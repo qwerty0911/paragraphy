@@ -25,6 +25,7 @@ from pydantic import BaseModel
 
 from agent.config import settings
 from agent.integrations.langfuse_client import is_enabled as langfuse_enabled
+from agent.usage import UsageCallbackHandler
 
 
 class LLMConfigurationError(RuntimeError):
@@ -32,12 +33,16 @@ class LLMConfigurationError(RuntimeError):
 
 
 @lru_cache(maxsize=1)
-def _langfuse_callbacks() -> list[BaseCallbackHandler]:
-    if not langfuse_enabled:
-        return []
-    from langfuse.langchain import CallbackHandler
+def _callbacks() -> list[BaseCallbackHandler]:
+    """모든 모델 호출에 붙는 콜백: 사용량 미터링 + (설정 시) Langfuse."""
+    callbacks: list[BaseCallbackHandler] = [
+        UsageCallbackHandler(default_model=settings.ai_cloud_model)
+    ]
+    if langfuse_enabled:
+        from langfuse.langchain import CallbackHandler
 
-    return [CallbackHandler()]
+        callbacks.append(CallbackHandler())
+    return callbacks
 
 
 @lru_cache(maxsize=8)
@@ -57,6 +62,10 @@ def _create_chat_model(temperature: float | None = None) -> BaseChatModel:
         )
 
     kwargs: dict[str, object] = {"streaming": settings.ai_cloud_streaming}
+    if settings.ai_cloud_streaming:
+        # base_url을 직접 지정하면 langchain-openai가 스트리밍 사용량 보고를 끈다.
+        # 켜 두어야 마지막 청크에 토큰 수가 실려 와 미터링이 가능하다.
+        kwargs["stream_usage"] = True
     if temperature is not None:
         kwargs["temperature"] = temperature
     if settings.ai_cloud_max_tokens is not None:
@@ -73,8 +82,8 @@ def _create_chat_model(temperature: float | None = None) -> BaseChatModel:
 
 @lru_cache(maxsize=1)
 def get_chat_model() -> Runnable[LanguageModelInput, AIMessage]:
-    """환경 설정과 Langfuse 콜백이 적용된 ChatModel을 반환한다."""
-    return _create_chat_model().with_config(callbacks=_langfuse_callbacks())
+    """환경 설정과 미터링·Langfuse 콜백이 적용된 ChatModel을 반환한다."""
+    return _create_chat_model().with_config(callbacks=_callbacks())
 
 
 def get_structured_model[T: BaseModel](
@@ -97,5 +106,5 @@ def get_structured_model[T: BaseModel](
     structured = _create_chat_model(temperature).with_structured_output(schema)
     return cast(
         Runnable[LanguageModelInput, T],
-        structured.with_config(callbacks=_langfuse_callbacks()),
+        structured.with_config(callbacks=_callbacks()),
     )
