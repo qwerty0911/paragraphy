@@ -138,7 +138,8 @@ with db_engine.connect() as c:
 
 - `password authentication failed` → `DATABASE_URL` 비밀번호 확인(특수문자는 URL 인코딩).
 - `Network is unreachable` 또는 IPv6 주소가 보임 → Direct connection 주소를 쓴 것. **Session pooler** 주소(`...pooler.supabase.com:5432`)로 바꾼다.
-- `.env` 수정 후에는 `docker compose -f docker-compose.prod.yml up -d --force-recreate backend`.
+- `.env` 수정 후에는 `docker compose -f docker-compose.prod.yml up -d --force-recreate backend worker`.
+- 채점은 `redis`(작업 큐) + `worker`(채점 워커) 컨테이너가 맡는다. 채점이 "대기 중"에서 안 넘어가면 `docker compose -f docker-compose.prod.yml logs -f worker`를 본다 (docs/GRADING_QUEUE.md).
 
 ## 운영 명령
 
@@ -147,7 +148,7 @@ with db_engine.connect() as c:
 git pull && docker compose -f docker-compose.prod.yml --profile cloudflare-named up -d --build
 
 # .env 만 바꿨을 때
-docker compose -f docker-compose.prod.yml --profile cloudflare-named up -d --force-recreate backend
+docker compose -f docker-compose.prod.yml --profile cloudflare-named up -d --force-recreate backend worker
 
 # 멈추기 / 다시 켜기
 docker compose -f docker-compose.prod.yml --profile cloudflare-named down
@@ -217,7 +218,7 @@ CORS_ORIGIN=https://paragraphy.bkkim.dev
 ```
 
 ```bash
-docker compose -f docker-compose.prod.yml --profile cloudflare-named up -d --force-recreate backend
+docker compose -f docker-compose.prod.yml --profile cloudflare-named up -d --force-recreate backend worker
 ```
 
 `OAUTH_REDIRECT_BASE_URL` 이 `https://` 로 시작하면 로그인 쿠키에 Secure 가 자동으로 붙는다.

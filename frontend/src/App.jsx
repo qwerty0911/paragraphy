@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useMatch, useNavigate } from 'react-router-dom';
 import { api } from './api/client';
-import AgentProgress from './components/AgentProgress';
+import AgentProgress, { applyGradingEvent } from './components/AgentProgress';
 import Brand from './components/Brand';
 import LoginModal from './components/LoginModal';
 import Sidebar from './components/Sidebar';
@@ -269,12 +269,26 @@ function ParagraphyApp() {
         runAgentTask(label, () => callback(...args)),
     [runAgentTask],
   );
+  // 채점은 SSE로 실제 진행 단계를 받으므로, 시간 추정 대신 그 단계를 진행 바에 보여 준다.
+  const gradeWithProgress = useCallback(
+    (session) =>
+      runAgentTask('채점', () =>
+        protect(data.grade)(session, (event) => {
+          setAgentTask((current) =>
+            current?.label === '채점'
+              ? { ...current, grading: applyGradingEvent(current.grading, event) }
+              : current,
+          );
+        }),
+      ),
+    [data.grade, protect, runAgentTask],
+  );
   const actions = {
     refreshProblems: protect(data.refreshProblems),
     createSession: protect(data.createSession),
     loadSession: protect(data.loadSession),
     saveAnswer: protect(data.saveAnswer),
-    grade: trackAgent('채점', protect(data.grade)),
+    grade: gradeWithProgress,
     renameAnswer: protect(data.renameAnswer),
     deleteAnswer: protect(data.deleteAnswer),
     deleteSession: protect(data.deleteSession),

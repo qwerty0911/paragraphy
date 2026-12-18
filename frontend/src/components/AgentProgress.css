@@ -71,6 +71,52 @@
   animation: agent-progress-pulse 1.4s ease-in-out infinite;
 }
 
+.agent-progress-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0 0 0 auto;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.agent-progress-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-progress-step-dot {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
+.agent-progress-steps li.is-active {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.agent-progress-steps li.is-active .agent-progress-step-dot {
+  animation: agent-progress-pulse 1.4s ease-in-out infinite;
+}
+
+.agent-progress-steps li.is-done {
+  color: var(--brand);
+}
+
+.agent-progress-steps li.is-done .agent-progress-step-dot {
+  border-color: var(--brand);
+  background: var(--brand);
+}
+
+.agent-progress-bar {
+  transition: width 0.4s ease-out;
+}
+
 @keyframes agent-progress-spin {
   to {
     transform: rotate(360deg);
@@ -87,7 +133,21 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .agent-progress-steps li.is-active .agent-progress-step-dot {
+    animation: none;
+  }
+}
+
 @media (max-width: 600px) {
+  .agent-progress-content {
+    flex-wrap: wrap;
+  }
+
+  .agent-progress-steps {
+    margin-left: 23px;
+  }
+
   .agent-progress-copy {
     align-items: flex-start;
     flex-direction: column;

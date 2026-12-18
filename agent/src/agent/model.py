@@ -25,6 +25,7 @@ from pydantic import BaseModel
 
 from agent.config import settings
 from agent.integrations.langfuse_client import is_enabled as langfuse_enabled
+from agent.usage import UsageCallbackHandler
 
 
 class LLMConfigurationError(RuntimeError):
@@ -32,16 +33,24 @@ class LLMConfigurationError(RuntimeError):
 
 
 @lru_cache(maxsize=1)
-def _langfuse_callbacks() -> list[BaseCallbackHandler]:
-    if not langfuse_enabled:
-        return []
-    from langfuse.langchain import CallbackHandler
+def _callbacks() -> list[BaseCallbackHandler]:
+    """모든 모델 호출에 붙는 콜백: 사용량 미터링 + (설정 시) Langfuse."""
+    callbacks: list[BaseCallbackHandler] = [
+        UsageCallbackHandler(default_model=settings.ai_cloud_model)
+    ]
+    if langfuse_enabled:
+        from langfuse.langchain import CallbackHandler
 
-    return [CallbackHandler()]
+        callbacks.append(CallbackHandler())
+    return callbacks
 
 
 @lru_cache(maxsize=8)
-def _create_chat_model(temperature: float | None = None) -> BaseChatModel:
+def _create_chat_model(
+    temperature: float | None = None,
+    model: str | None = None,
+    reasoning_effort: str | None = None,
+) -> BaseChatModel:
     """환경 설정으로 LangChain ChatModel을 생성한다.
 
     temperature는 채점처럼 호출별로 낮은 변동성이 필요한 경로에서만 전달한다.
@@ -57,13 +66,19 @@ def _create_chat_model(temperature: float | None = None) -> BaseChatModel:
         )
 
     kwargs: dict[str, object] = {"streaming": settings.ai_cloud_streaming}
+    if settings.ai_cloud_streaming:
+        # base_url을 직접 지정하면 langchain-openai가 스트리밍 사용량 보고를 끈다.
+        # 켜 두어야 마지막 청크에 토큰 수가 실려 와 미터링이 가능하다.
+        kwargs["stream_usage"] = True
     if temperature is not None:
         kwargs["temperature"] = temperature
     if settings.ai_cloud_max_tokens is not None:
         # langchain-openai는 이 값을 `max_completion_tokens`로 전송한다.
         kwargs["max_tokens"] = settings.ai_cloud_max_tokens
+    if reasoning_effort:
+        kwargs["reasoning_effort"] = reasoning_effort
     return init_chat_model(
-        model=settings.ai_cloud_model,
+        model=model or settings.ai_cloud_model,
         model_provider="openai",
         api_key=settings.ai_cloud_api_key,
         base_url=settings.ai_cloud_base_url,
@@ -73,14 +88,16 @@ def _create_chat_model(temperature: float | None = None) -> BaseChatModel:
 
 @lru_cache(maxsize=1)
 def get_chat_model() -> Runnable[LanguageModelInput, AIMessage]:
-    """환경 설정과 Langfuse 콜백이 적용된 ChatModel을 반환한다."""
-    return _create_chat_model().with_config(callbacks=_langfuse_callbacks())
+    """환경 설정과 미터링·Langfuse 콜백이 적용된 ChatModel을 반환한다."""
+    return _create_chat_model().with_config(callbacks=_callbacks())
 
 
 def get_structured_model[T: BaseModel](
     schema: type[T],
     *,
     temperature: float | None = None,
+    model: str | None = None,
+    reasoning_effort: str | None = None,
 ) -> Runnable[LanguageModelInput, T]:
     """주어진 Pydantic schema로 구조화 출력을 활성화한 모델을 반환한다.
 
@@ -93,9 +110,14 @@ def get_structured_model[T: BaseModel](
     (실측 확인됨) — 그래서 여기서 다시 한번 `with_config`로 Langfuse 콜백을
     명시적으로 붙인다. 이 경로가 실제로 채점/첨삭/루브릭/가드레일 대부분이
     쓰는 경로라 빠뜨리면 LLM 호출 대부분이 트레이싱에서 누락된다.
+
+    ``model``/``reasoning_effort``는 가드레일처럼 쉬운 분류 작업에 더 싸고 빠른 설정을
+    쓸 때 준다. 비우면 기본 모델·기본 추론 강도다.
     """
-    structured = _create_chat_model(temperature).with_structured_output(schema)
+    structured = _create_chat_model(
+        temperature, model, reasoning_effort
+    ).with_structured_output(schema)
     return cast(
         Runnable[LanguageModelInput, T],
-        structured.with_config(callbacks=_langfuse_callbacks()),
+        structured.with_config(callbacks=_callbacks()),
     )

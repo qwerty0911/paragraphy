@@ -66,4 +66,6 @@ class GradingState(BaseModel):
     total_score: float = 0
     overall_comment: str = ""
     error: str | None = None
+    # 입력 가드레일 결과. 채점과 병렬로 돌 때 같은 단계에서 error를 두 노드가 쓰지 않게 따로 둔다.
+    input_error: str | None = None
     policy_warning: str | None = None

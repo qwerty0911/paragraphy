@@ -1,28 +1,30 @@
+import asyncio
+import logging
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from agent.facade import GradingEvent, stream_grading
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from shared.schema.analysis import AnalysisRequest
+from shared.schema.analysis import AnalysisRequest, AnalysisResult
 from sqlalchemy.exc import IntegrityError
 
 from backend.depends import (
-    AIQuotaDep,
     AnalysisAgentDep,
     AnalysisResultDBDep,
     AnalysisSessionDBDep,
     ChatMessageDBDep,
     ChatSessionDBDep,
+    RequestDBDep,
     UserAnswerDBDep,
     UserUUIDDep,
+    ai_metered,
 )
 from backend.orm.models import AnalysisSessions
-from backend.schema.analysis_result.input import (
-    AnalysisResultCreate,
-    AnalysisResultUpdate,
-)
 from backend.schema.analysis_result.public import AnalysisResultPublic
 from backend.schema.analysis_session.input import (
     AnalysisSessionCreate,
@@ -38,7 +40,13 @@ from backend.schema.user_answer.input import (
     UserAnswerCreate,
     UserAnswerUpdate,
 )
+from backend.services import ai_usage
 from backend.services.deletion import delete_answer_cascade, delete_session_cascade
+from backend.services.grading import save_grading, save_grading_new_session, sse
+
+logger = logging.getLogger(__name__)
+
+GradingStreamFn = Callable[[AnalysisRequest], AsyncIterator[GradingEvent]]
 
 router = APIRouter(
     prefix="/sessions",
@@ -219,7 +227,10 @@ def delete_session(
     analysis_session_db.delete(session_id)
 
 
-@router.get("/{session_id}/answers/{answer_id}/grading", dependencies=[AIQuotaDep])
+@router.get(
+    "/{session_id}/answers/{answer_id}/grading",
+    dependencies=[ai_metered("grading")],
+)
 async def analysis_answer(
     session_id: UUID,
     answer_id: UUID,
@@ -242,25 +253,95 @@ async def analysis_answer(
             session_id=str(session_id),
         )
     )
+    return save_grading(analysis_result_db, answer_id, res)
 
-    if user_answer.analysis_result:
-        updated = analysis_result_db.update(
-            user_answer.analysis_result.id,
-            AnalysisResultUpdate(**res.model_dump()),
+
+def get_grading_stream() -> GradingStreamFn:
+    return stream_grading
+
+
+GradingStreamDep = Annotated[GradingStreamFn, Depends(get_grading_stream)]
+
+
+@router.get("/{session_id}/answers/{answer_id}/grading/stream")
+def analysis_answer_stream(
+    session_id: UUID,
+    answer_id: UUID,
+    user_id: UserUUIDDep,
+    session: ValidSessionDep,
+    user_answer_db: UserAnswerDBDep,
+    run_grading: GradingStreamDep,
+    request_db: RequestDBDep,
+) -> StreamingResponse:
+    """채점을 SSE로 스트리밍한다.
+
+    채점 결과는 구조화된 JSON이라 토큰 단위로 흘려도 보여 줄 게 없다. 대신
+    그래프의 진행 단계(입력 검사 → 맞춤법 → 채점 복제본 n/3 → 출력 검사)를 보내고,
+    채점보다 먼저 끝나는 맞춤법 결과는 도착하는 대로 보낸다.
+
+    이벤트: ``progress`` {stage, done?, total?} · ``grammar`` GrammarResult ·
+    ``result`` AnalysisResultPublic · ``error`` {detail}
+    """
+    user_answer = user_answer_db.get(answer_id)
+    if not user_answer or user_answer.session_id != session_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Answer not found.",
         )
-        if updated is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Analysis result not found.",
-            )
-        return AnalysisResultPublic.model_validate(updated)
-    res_db = analysis_result_db.create(
-        AnalysisResultCreate(
-            answer_id=answer_id,
-            **res.model_dump(),
-        )
+    # 한도 초과는 스트림을 열기 전에 HTTP 429로 돌려준다.
+    # 요청 세션을 그대로 쓴다. 새 세션을 열면 요청 하나가 커넥션 두 개를 잡고, 동시 요청이
+    # 많으면 서로 두 번째 커넥션을 기다리다 풀이 막힌다(부하 테스트에서 확인).
+    ai_usage.ensure_quota(request_db, user_id)
+
+    # 스트림은 이 함수가 반환된 뒤에 돌기 때문에, 요청 범위의 DB 세션에 묶인 ORM
+    # 객체는 여기서 미리 값으로 꺼내 둔다.
+    grading_request = AnalysisRequest(
+        user_answer=user_answer.user_answer,
+        problem=session.problem,
+        user_identifier=str(session.user_id),
+        session_id=str(session_id),
     )
-    return AnalysisResultPublic.model_validate(res_db)
+    request_db.close()  # 스트림 동안 커넥션을 붙잡지 않는다
+
+    async def events() -> AsyncIterator[str]:
+        try:
+            async with ai_usage.track_ai_request(user_id, "grading"):
+                yield sse("progress", {"stage": "started"})
+                result: AnalysisResult | None = None
+                async for kind, payload in run_grading(grading_request):
+                    if kind == "stage":
+                        yield sse("progress", {"stage": payload})
+                    elif kind == "replica":
+                        done, total = payload
+                        yield sse(
+                            "progress",
+                            {"stage": "grading", "done": done, "total": total},
+                        )
+                    elif kind == "grammar":
+                        yield sse("grammar", payload)
+                    elif kind == "result":
+                        result = payload
+                if result is None:
+                    raise ValueError("채점 결과가 비어 있습니다.")
+                saved = await asyncio.to_thread(
+                    save_grading_new_session, answer_id, result
+                )
+                yield sse("result", saved)
+        except HTTPException as exc:
+            yield sse("error", {"status": exc.status_code, "detail": exc.detail})
+        except Exception as exc:  # 스트림이 열린 뒤라 HTTP 상태로는 못 알린다
+            logger.exception("SSE 채점 실패")
+            yield sse("error", {"status": 500, "detail": f"채점에 실패했어요: {exc}"})
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            # nginx 등 프록시가 이벤트를 모아 두지 않고 바로 흘려보내게 한다.
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.get("/", response_model=list[AnalysisSessionPublicWithProblemAnswer])

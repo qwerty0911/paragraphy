@@ -1,9 +1,9 @@
 import { selectDisplayedResults } from './formatters';
 
-export const COMPARISON_LABEL_MIN_WIDTH = 180;
-export const COMPARISON_LABEL_MAX_WIDTH = 300;
-export const COMPARISON_ITEM_MIN_WIDTH = 150;
-export const COMPARISON_ITEM_MAX_WIDTH = 200;
+export const COMPARISON_LABEL_MIN_WIDTH = 140;
+export const COMPARISON_LABEL_MAX_WIDTH = 260;
+export const COMPARISON_ITEM_MIN_WIDTH = 96;
+export const COMPARISON_ITEM_MAX_WIDTH = 220;
 export const CRITERIA_COLORS = ['#3858a9', '#5f8fc4', '#83b8a5', '#c58a2b', '#b26a8f', '#6f6fae'];
 export const TOTAL_COLOR = '#d45d3d';
 

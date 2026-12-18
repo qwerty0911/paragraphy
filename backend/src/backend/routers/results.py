@@ -17,14 +17,13 @@ from shared.schema.tutor import TutorChatInput, TutorChatOutput
 
 from backend import security
 from backend.depends import (
-    AIQuotaDep,
     AnalysisResultDBDep,
     ChatMessageDBDep,
     ChatSessionDBDep,
     TutorChatAgentDep,
     UserDBDep,
     UserUUIDDep,
-    check_guest_ai_quota,
+    ai_metered,
 )
 from backend.orm.models import AnalysisResults
 from backend.schema.analysis_result.response import (
@@ -35,6 +34,7 @@ from backend.schema.chat_message.public import ChatMessagePublic
 from backend.schema.chat_session.input import ChatSessionCreate
 from backend.schema.problem.response import ProblemPublicWithRubrics
 from backend.schema.user_answer.public import UserAnswerPublic
+from backend.services.ai_usage import track_ai_request
 
 router = APIRouter(
     prefix="/results",
@@ -122,7 +122,7 @@ def get_result_ranking(
     )
 
 
-@router.post("/{result_id}/chat", dependencies=[AIQuotaDep])
+@router.post("/{result_id}/chat", dependencies=[ai_metered("tutor_chat")])
 async def chat_with_tutor(
     result_id: UUID,
     message: UserMessage,
@@ -263,36 +263,37 @@ async def chat_with_tutor_ws(
             user_text = await websocket.receive_text()
             if not user_text.strip():
                 continue
+            final_state: TutorChatState | None = None
             try:
-                check_guest_ai_quota(user_db, user.id)
+                # 대화 한 턴이 AI 요청 1회로 미터링된다. 한도를 넘으면 진입 시
+                # 429(HTTPException)가 나서 사용자 메시지도 저장하지 않는다.
+                async with track_ai_request(user.id, "tutor_chat"):
+                    chat_message_db.create(
+                        ChatMessageCreate(
+                            chat_id=chat_session.id, role="user", content=user_text
+                        )
+                    )
+                    history.append({"role": "user", "content": user_text})
+
+                    chat_input = TutorChatInput(
+                        context_text=context_text,
+                        history=history,
+                        user_identifier=user_identifier,
+                        session_id=session_id,
+                    )
+                    # facade.stream_tutor_chat()이 그래프 실행을 Langfuse
+                    # "tutor-chat-request" span으로 감싸므로 WS 라우트는 그래프 내부를
+                    # 몰라도 된다. "chunk" = 텍스트 조각, "state" = 최종 state 스냅샷.
+                    async for kind, payload in stream_tutor_chat(chat_input):
+                        if kind == "chunk":
+                            await websocket.send_json(
+                                {"type": "chunk", "content": payload}
+                            )
+                        elif kind == "state" and isinstance(payload, TutorChatState):
+                            final_state = payload
             except HTTPException as exc:
                 await websocket.send_json({"type": "error", "detail": exc.detail})
                 continue
-
-            chat_message_db.create(
-                ChatMessageCreate(
-                    chat_id=chat_session.id, role="user", content=user_text
-                )
-            )
-            history.append({"role": "user", "content": user_text})
-
-            chat_input = TutorChatInput(
-                context_text=context_text,
-                history=history,
-                user_identifier=user_identifier,
-                session_id=session_id,
-            )
-            final_state: TutorChatState | None = None
-            try:
-                # facade.stream_tutor_chat()이 그래프 실행을 Langfuse
-                # "tutor-chat-request" span으로 감싸므로(guardrail_input/chat_responder
-                # 노드 span이 이 span의 자식으로 기록됨), WS 라우트는 그래프 내부를
-                # 몰라도 된다. "chunk" = 텍스트 조각, "state" = 최종 state 스냅샷.
-                async for kind, payload in stream_tutor_chat(chat_input):
-                    if kind == "chunk":
-                        await websocket.send_json({"type": "chunk", "content": payload})
-                    elif kind == "state" and isinstance(payload, TutorChatState):
-                        final_state = payload
             except Exception as exc:  # noqa: BLE001
                 await websocket.send_json(
                     {"type": "error", "detail": f"응답 생성 실패: {exc}"}

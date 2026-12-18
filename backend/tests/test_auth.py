@@ -10,7 +10,6 @@ def _reset_limiters():
     for limiter in (
         security.login_limiter,
         security.signup_limiter,
-        security.guest_ai_limiter,
     ):
         limiter.reset()
 
@@ -66,27 +65,6 @@ def test_guest_login_and_restrictions(client):
         "/auth/me", json={"email": "someone@example.com"}, headers=_auth(token)
     )
     assert patched.status_code == 403
-
-
-def test_guest_ai_quota(client, monkeypatch):
-    monkeypatch.setattr(security.guest_ai_limiter, "limit", 2)
-    token = client.post("/auth/guest").json()["access_token"]
-    me = client.get("/auth/me", headers=_auth(token)).json()
-
-    from backend.depends import check_guest_ai_quota
-    from backend.orm.crud import CRUDUser
-    from backend.orm.session import get_session
-
-    session = next(get_session())
-    user_db = CRUDUser(session)
-    from uuid import UUID
-
-    user_id = UUID(me["id"])
-    check_guest_ai_quota(user_db, user_id)
-    check_guest_ai_quota(user_db, user_id)
-    with pytest.raises(Exception) as exc:
-        check_guest_ai_quota(user_db, user_id)
-    assert getattr(exc.value, "status_code", None) == 429
 
 
 def test_guest_creation_rate_limit(client, monkeypatch):

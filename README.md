@@ -12,10 +12,10 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 프로젝트 | 이어드림스쿨 최종 프로젝트 (팀) → 수료 후 개인 레포에서 단독으로 서비스화 |
+| 프로젝트 | 팀 프로젝트 → 이후 개인 레포에서 단독으로 서비스화 |
 | 원본 레포 | [bookyoulove/paragraphy](https://github.com/bookyoulove/paragraphy) (팀) |
 | 팀 내 담당 | <!-- TODO(담당 범위): 팀 프로젝트 당시 맡은 부분을 적으세요. --> _작성 예정_ |
-| 수료 후 개선 | 인증·보안, PostgreSQL 이관, LLM 안정화, CI/CD, 라즈베리파이 셀프 호스팅 배포, UI 리디자인 (전부 단독) |
+| 이후 개선 | 인증·보안, PostgreSQL 이관, LLM 안정화, CI/CD, 라즈베리파이 셀프 호스팅 배포, UI 리디자인 (전부 단독) |
 
 **목차**: [AI 파이프라인](#1-ai-파이프라인) · [평가](#2-평가) · [백엔드와 인프라](#3-백엔드와-인프라) · [기술 스택](#기술-스택) · [실행 방법](#실행-방법) · [문서](#문서)
 
@@ -75,7 +75,7 @@ flowchart LR
 
 ## 3. 백엔드와 인프라
 
-수료 후 개인 레포로 옮겨, **실제로 외부에 공개해 운영할 수 있는 서비스**를 목표로 혼자 개선했습니다.
+팀 프로젝트를 마친 뒤 개인 레포로 옮겨, **실제로 외부에 공개해 운영할 수 있는 서비스**를 목표로 혼자 개선했습니다.
 
 ```mermaid
 flowchart LR
@@ -85,6 +85,8 @@ flowchart LR
         Tunnel[cloudflared<br/>Named Tunnel]
         Web[nginx<br/>정적 파일 + /api 프록시]
         API[FastAPI<br/>REST + WebSocket]
+        Redis[(Redis Streams<br/>채점 작업 큐)]
+        Worker[채점 워커]
         Agent[LangGraph 에이전트]
         Chroma[(ChromaDB)]
         Runner[GitHub Actions<br/>self-hosted runner]
@@ -92,6 +94,9 @@ flowchart LR
 
     CF <-->|아웃바운드 연결만| Tunnel
     Tunnel --> Web --> API --> Agent
+    API <-->|작업·진행 이벤트| Redis
+    Redis --> Worker --> Agent
+    Worker --> DB
     Agent --> Chroma
     API --> DB[(Supabase<br/>PostgreSQL)]
     API <--> Google[[Google OAuth]]
@@ -107,7 +112,7 @@ flowchart LR
 - **해결**
   - 서명·만료를 검증하는 **JWT**(HS256, `Authorization: Bearer`)로 바꿨습니다. 헤더를 못 싣는 WebSocket은 토큰을 쿼리로 받아 같은 검증 로직을 씁니다.
   - **Google OAuth**: Authorization Code + **PKCE**, `state` 쿠키로 CSRF 방지. 토큰을 URL에 노출하지 않도록 60초짜리 **일회용 교환 코드**를 거쳐 JWT를 발급합니다. 계정은 Google `sub`로 연결하고 이메일만으로 자동 병합하지 않습니다.
-  - **게스트 로그인**과 **LLM 비용 보호**: 게스트의 AI 호출을 24시간당 `GUEST_AI_DAILY_LIMIT`회로 제한하고, 게스트 생성·OAuth 시작·신규 계정 생성에 IP 기준 슬라이딩 윈도 속도 제한을 걸었습니다.
+  - **게스트 로그인**과 **LLM 비용 보호**: 게스트의 AI 호출에 일일 한도를 두고(아래 미터링 참고), 게스트 생성·OAuth 시작·신규 계정 생성에 IP 기준 슬라이딩 윈도 속도 제한을 걸었습니다.
   - 배포 웹훅은 GitHub `X-Hub-Signature-256`을 `hmac.compare_digest`로 검증합니다.
   - 비밀번호를 저장하지 않도록 아이디/비밀번호 로그인은 없애고 Google + 게스트만 남겼습니다.
 
@@ -120,6 +125,36 @@ flowchart LR
 
 - **문제**: 긴 답안 채점이 응답이 잘려 실패했습니다. 원인은 게이트웨이의 비스트리밍 응답 2,000토큰 제한과 최대 토큰 미지정이었습니다.
 - **해결**: 최대 토큰(`AI_CLOUD_MAX_TOKENS`)을 명시하고 모든 LLM 호출을 스트리밍으로 바꿔 긴 답안도 끝까지 채점됩니다.
+
+### AI 사용량 미터링과 일일 한도
+
+- **문제**: LLM 호출이 비용의 대부분인데, 누가 어떤 기능에서 토큰을 얼마나 쓰는지 알 수 없었습니다. 게스트 한도는 프로세스 메모리에서 세어 재시작하면 초기화됐습니다.
+- **해결** ([docs/AI_USAGE.md](docs/AI_USAGE.md))
+  - 모든 모델에 LangChain 콜백을 붙여 **호출부 수정 없이** LLM 호출마다 모델, 입력·캐시·출력·추론 토큰, 지연시간, 첫 토큰 시간(TTFT), 추정 비용을 기록합니다. 요청별 `ContextVar` 수집기라 LangGraph가 노드를 병렬로 돌려도 한 요청으로 모입니다.
+  - 요청 단위(`ai_requests`)와 호출 단위(`llm_calls`)를 나눠 저장합니다. 채점 1번 = LLM 호출 여러 번이기 때문입니다.
+  - 이 기록을 기준으로 사용자별 **일일 요청 수·토큰 한도**를 걸고 넘으면 `429 + Retry-After`를 돌려줍니다. 진행 중인 요청도 한도에 잡혀 연타로 한도를 넘길 수 없습니다.
+  - `GET /usage/me`로 오늘 사용량과 남은 한도, 기능별 토큰·비용·지연시간을 볼 수 있습니다.
+
+### 채점 진행 상황 스트리밍 (SSE)
+
+- **문제**: 채점은 LLM을 여러 번 불러 수십 초가 걸리는데, 화면은 끝날 때까지 시간 추정 진행 바만 보여 줬습니다.
+- **해결** ([docs/GRADING_SSE.md](docs/GRADING_SSE.md)): 채점 결과는 구조화 JSON이라 토큰 대신 **그래프 진행 단계**를 SSE로 보냅니다. LangGraph `astream`의 updates·custom 모드로 노드 완료와 채점 복제본 진행(n/3)을 받고, 먼저 끝나는 맞춤법 결과는 바로 보냅니다. 한도 초과는 스트림을 열기 전에 429로, 스트림 중 실패는 `error` 이벤트로 알리고, 스트림 안의 LLM 호출도 미터링합니다.
+
+### 비동기 채점 작업 큐 (Redis Streams)
+
+- **문제**: 채점을 요청한 API 프로세스가 끝까지 돌려서, 채점이 몰리면 LLM 동시 호출을 제한할 수 없고 새로고침·네트워크 끊김·재배포에 채점이 같이 사라졌습니다.
+- **해결** ([docs/GRADING_QUEUE.md](docs/GRADING_QUEUE.md)): API는 작업을 **Redis Streams**에 넣고 바로 `202`를 돌려주고, 별도 **워커 컨테이너**가 컨슈머 그룹으로 꺼내 채점합니다. 진행 이벤트는 작업별 스트림에 쌓여 SSE로 중계되고, 끊겨도 `Last-Event-ID`로 이어 받습니다.
+  - 결과 저장 뒤에 ack(at-least-once). 죽은 워커의 작업은 `XAUTOCLAIM`으로 다른 워커가 회수하고, 최대 시도를 넘으면 dead letter로 보냅니다.
+  - 동시 채점 수 = 워커 수 × 동시성이라 `--scale worker=N`으로 늘립니다. 큐는 인터페이스 뒤에 있어 Kafka로 바꿀 수 있습니다.
+  - 미터링과 연결: 대기 중인 작업도 한도에 잡히고, 워커는 큐에 넣을 때 만든 사용량 행을 채웁니다.
+- **부하 테스트** ([docs/LOAD_TEST.md](docs/LOAD_TEST.md)): k6로 30명이 동시에 채점하는 상황을 지연·rate limit을 흉내 낸 가짜 LLM에 붙여 쟀습니다. 기존 동기 SSE는 **0/30** 성공(DB 커넥션 풀 교착으로 다른 API까지 멈춤), 교착을 고쳐도 공급자 429 폭주로 2/30이었고, 큐는 워커 1개(파이 설정)에서 **30/30**, 429 0회, 다른 API p95 8ms였습니다. 워커 2개면 채점 완료 p95가 126초 → 67초로 줄었습니다.
+
+### 채점 지연·비용 최적화
+
+- **해결** ([docs/LATENCY_COST.md](docs/LATENCY_COST.md)): 채점 프롬프트·모델은 그대로 두고 호출 순서와 중복만 줄였습니다.
+  - 입력 가드레일을 맞춤법·채점과 **동시에** 시작해 LLM 왕복 한 번을 임계 경로에서 뺐습니다(가짜 LLM 기준 p50 8.8초 → 7.3초). 차단된 입력의 채점 결과는 버립니다.
+  - 같은 문제·기준·답안이면 이전 결과를 쓰는 **결과 캐시**: 재채점 0.02초, LLM 호출 0번.
+  - 문제별 `prompt_cache_key`와 복제본 시차 옵션으로 공급자 프롬프트 캐시(입력 1/10 가격)를 노리고, 가드레일만 더 싼 모델·낮은 추론 강도로 돌릴 수 있게 했습니다. 판단이 바뀌지 않는지 확인하는 스크립트를 함께 두었습니다.
 
 ### CI/CD와 셀프 호스팅 배포
 
@@ -145,9 +180,9 @@ flowchart LR
 | AI / LLM | LangGraph, LangChain, OpenAI 호환 API(스트리밍), ChromaDB, Langfuse, bareunpy, tenacity |
 | AI 평가 | DeepEval, Ragas, Plotly |
 | Backend | Python 3.14, FastAPI, SQLModel(SQLAlchemy), Alembic, PyJWT, httpx |
-| Database | PostgreSQL 17 (Supabase / 로컬 Docker) |
+| Database | PostgreSQL 17 (Supabase / 로컬 Docker), Redis 7 (Streams, 작업 큐) |
 | Frontend | React, Vite, React Router, Recharts |
-| Infra | Docker Compose, nginx, Cloudflare Tunnel, Raspberry Pi, GitHub Actions(CI/CD), uv 워크스페이스, Ruff |
+| Infra | Docker Compose, k6, nginx, Cloudflare Tunnel, Raspberry Pi, GitHub Actions(CI/CD), uv 워크스페이스, Ruff |
 
 ---
 
@@ -158,7 +193,7 @@ Docker Desktop이 필요합니다.
 ```bash
 cp backend/.env.example backend/.env    # JWT_SECRET_KEY, OAUTH_GOOGLE_* 등 입력
 cp agent/.env.example agent/.env        # OPENAI_API_KEY, BASE_URL 등 LLM 설정 입력
-docker compose up -d --build            # db(Postgres) + backend:8000 + frontend:5173
+docker compose up -d --build            # db(Postgres) + redis + backend:8000 + worker + frontend:5173
 ```
 
 http://localhost:5173 에서 접속합니다. 첫 실행 때 스키마가 만들어지고 기본 문제가 자동으로 들어갑니다.
@@ -184,6 +219,11 @@ cd frontend && npm ci && npm run build
 | [agent/README.md](agent/README.md) | 에이전트 구조, 채점 모델 벤치마크, RAG 평가, Langfuse |
 | [docs/OAUTH.md](docs/OAUTH.md) | Google OAuth(PKCE) 흐름과 설정 |
 | [docs/DATABASE.md](docs/DATABASE.md) | Postgres·Supabase 설정, Alembic, 시드, 데이터 이전 |
+| [docs/AI_USAGE.md](docs/AI_USAGE.md) | AI 사용량 미터링과 일일 한도 |
+| [docs/GRADING_SSE.md](docs/GRADING_SSE.md) | 채점 진행 상황 SSE |
+| [docs/GRADING_QUEUE.md](docs/GRADING_QUEUE.md) | 비동기 채점 작업 큐(Redis Streams), 워커, 재처리·dead letter |
+| [docs/LATENCY_COST.md](docs/LATENCY_COST.md) | 채점 지연·비용 최적화(병렬 가드레일, 결과·프롬프트 캐시)와 측정 방법 |
+| [docs/LOAD_TEST.md](docs/LOAD_TEST.md) | k6 부하 테스트: 동기 SSE vs 큐, 찾아 고친 교착 문제, 재현 방법 |
 | [docs/DEPLOY_PI.md](docs/DEPLOY_PI.md) | 라즈베리파이 배포, Cloudflare Tunnel, GitHub Actions 자동 배포(CD) |
 | [docs/DEMO.md](docs/DEMO.md) | 터널로 외부 공개 데모 띄우기 |
 | [agent/README.md](agent/README.md) | LangGraph 에이전트 구조, 채점 모델 벤치마크, RAG 평가, Langfuse |

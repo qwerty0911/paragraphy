@@ -19,6 +19,7 @@ from shared.protocol import (
     TutorChatAgentProtocol,
 )
 from shared.schema.analysis import AnalysisRequest, AnalysisResult
+from shared.schema.grammar import GrammarResult
 from shared.schema.recommend import RecommendRequest, RecommendResult
 from shared.schema.rubric import Rubric, RubricGenerationRequest, RubricList
 from shared.schema.skill_report import WeeklySkillReportOutput, WeeklySkillReportRequest
@@ -86,8 +87,8 @@ class AnalysisAgent(AnalysisAgentProtocol):
         ):
             result_raw = await grading_app.ainvoke(GradingState(request=input))
         result = GradingState.model_validate(result_raw)
-        if result.error:
-            raise ValueError(result.error)
+        if result.error or result.input_error:
+            raise ValueError(result.error or result.input_error)
         return _to_backend_analysis_result(
             AnalysisOutput(
                 grammar_result=result.grammar_result,
@@ -95,6 +96,77 @@ class AnalysisAgent(AnalysisAgentProtocol):
                 overall_comment=result.overall_comment or None,
             )
         )
+
+
+GradingEvent = (
+    tuple[Literal["stage"], str]
+    | tuple[Literal["grammar"], GrammarResult]
+    | tuple[Literal["replica"], tuple[int, int]]
+    | tuple[Literal["result"], AnalysisResult]
+)
+
+# 진행 상황으로 알릴 노드(그래프 내부 이름 → 공개 단계 이름).
+_GRADING_STAGES = {
+    "guardrail_input": "input_checked",
+    "grammar_agent": "grammar_done",
+    "grading_agent": "grading_done",
+    "guardrail_output": "output_checked",
+}
+
+
+@observe(name="grading-request", as_type="span")
+async def stream_grading(input: AnalysisRequest) -> AsyncIterator[GradingEvent]:
+    """SSE 채점 라우트 전용 스트리밍 진입점.
+
+    ``AnalysisAgent.run()``과 같은 그래프를 돌리되, 노드가 끝날 때마다 진행 단계를
+    알려 준다. 맞춤법 검사는 채점보다 먼저 끝나므로 결과를 먼저 넘기고, 채점
+    복제본이 하나씩 끝날 때마다 ("replica", (끝난 수, 전체 수))를 넘긴다.
+    마지막에 ("result", AnalysisResult)를 넘기고, 실패하면 ValueError를 낸다.
+    """
+    with propagate_attributes(
+        user_id=input.user_identifier,
+        session_id=input.session_id,
+        trace_name="grading-request",
+        metadata={
+            "agent": "grading",
+            "problem_title": input.problem.title,
+            "streaming": True,
+        },
+    ):
+        final: GradingState | None = None
+        async for mode, payload in grading_app.astream(
+            GradingState(request=input), stream_mode=["updates", "custom", "values"]
+        ):
+            if mode == "updates":
+                for node, update in cast(dict[str, dict | None], payload).items():
+                    update = update or {}
+                    if update.get("error") or update.get("input_error"):
+                        continue  # 실패·차단은 마지막 state에서 한 번에 처리한다
+                    if node == "grammar_agent" and update.get("grammar_result"):
+                        yield "grammar", update["grammar_result"]
+                    if node in _GRADING_STAGES:
+                        yield "stage", _GRADING_STAGES[node]
+            elif mode == "custom":
+                event = cast(dict, payload)
+                if event.get("type") == "replica":
+                    yield "replica", (int(event["done"]), int(event["total"]))
+            elif mode == "values":
+                final = GradingState.model_validate(payload)
+
+    if final is None:
+        raise ValueError("채점 결과가 비어 있습니다.")
+    if final.error or final.input_error:
+        raise ValueError(final.error or final.input_error)
+    yield (
+        "result",
+        _to_backend_analysis_result(
+            AnalysisOutput(
+                grammar_result=final.grammar_result,
+                criteria_scores=final.criteria_scores,
+                overall_comment=final.overall_comment or None,
+            )
+        ),
+    )
 
 
 class TutorChatAgent(TutorChatAgentProtocol):
@@ -202,5 +274,6 @@ __all__ = [
     "RubricAgent",
     "SkillReportAgent",
     "TutorChatAgent",
+    "stream_grading",
     "stream_tutor_chat",
 ]

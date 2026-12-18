@@ -7,6 +7,7 @@
 # - DB는 backend/.env 의 DATABASE_URL(Supabase Session pooler)을 쓴다. 이 파일에는 DB 컨테이너가 없다.
 #   스키마는 백엔드 시작 시 Alembic upgrade head 로 자동으로 맞춰지고, 기본 문제는 멱등 시드된다.
 # - RAG 벡터 저장소(agent/chroma_data)는 호스트 폴더에 남아 재시작·재빌드에도 유지된다.
+# - 채점은 redis(작업 큐) + worker(채점 워커) 컨테이너가 맡는다. backend는 작업을 넣고 이벤트만 중계한다.
 # - 공개 주소에 맞춰 backend/.env 의 OAUTH_REDIRECT_BASE_URL, FRONTEND_URL, CORS_ORIGIN 을 바꾼다.
 
 # 폴더 이름과 상관없이 이미지 이름을 paragraphy-backend / paragraphy-web 으로 고정
@@ -27,15 +28,69 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - PROBLEM_PATH=/app/essay_problems
+      - REDIS_URL=redis://redis:6379/0
     volumes:
       - ./agent/chroma_data:/app/agent/chroma_data
       - chroma_cache:/root/.cache
+    depends_on:
+      redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/docs', timeout=5)"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 90s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # 채점 워커: backend와 같은 이미지(빌드 캐시를 같이 쓴다)로 큐에서 작업을 꺼내 채점한다.
+  # SIGTERM을 받으면 처리 중인 채점을 마치고 끝나므로 stop_grace_period를 넉넉히 둔다.
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: production
+    command: ["python", "-m", "backend.worker"]
+    restart: unless-stopped
+    stop_grace_period: 90s
+    env_file:
+      - path: ./backend/.env
+        required: true
+      - path: ./agent/.env
+        required: true
+    environment:
+      - PYTHONUNBUFFERED=1
+      - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - ./agent/chroma_data:/app/agent/chroma_data
+      - chroma_cache:/root/.cache
+    depends_on:
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # 채점 작업 큐(Redis Streams). 외부 포트는 열지 않는다. AOF로 재시작해도 대기 작업이 남는다.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     logging:
       driver: json-file
       options:
@@ -100,3 +155,4 @@ services:
 
 volumes:
   chroma_cache:
+  redisdata:

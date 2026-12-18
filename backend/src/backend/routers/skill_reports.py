@@ -8,7 +8,6 @@ from shared.schema.recommend import RecommendRequest
 from shared.schema.rubric import RubricGenerationRequest
 
 from backend.depends import (
-    AIQuotaDep,
     AnalysisResultDBDep,
     CoachMessageDBDep,
     MemberOnlyDep,
@@ -19,6 +18,7 @@ from backend.depends import (
     SkillReportAgentDep,
     UserSkillReportDBDep,
     UserUUIDDep,
+    ai_metered,
 )
 from backend.schema.coach_message import (
     CoachMessageCreate,
@@ -76,7 +76,7 @@ def get_skill_report(
 @router.post(
     "/{report_id}/generated-problem",
     response_model=ProblemPublicWithRubrics,
-    dependencies=[AIQuotaDep],
+    dependencies=[ai_metered("report_problem")],
 )
 async def generate_problem_from_report(
     report_id: UUID,
@@ -156,7 +156,7 @@ async def generate_problem_from_report(
     "/weekly",
     response_model=UserSkillReportPublic,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[AIQuotaDep],
+    dependencies=[ai_metered("weekly_report")],
 )
 async def create_weekly_skill_report(
     user_id: UserUUIDDep,

@@ -46,9 +46,9 @@ export default function useAppData(user) {
   );
 
   const grade = useCallback(
-    async (sessionToGrade) => {
+    async (sessionToGrade, onProgress) => {
       if (!sessionToGrade) return;
-      await api.grade(sessionToGrade);
+      await api.grade(sessionToGrade, onProgress);
       // 서버가 재채점 시 기존 결과를 갱신할 수 있으므로, 결과를 단순히
       // 현재 배열에 추가하지 않고 채점 완료 후의 세션을 다시 읽는다.
       const reloaded = await api.getSession(sessionToGrade.id);
