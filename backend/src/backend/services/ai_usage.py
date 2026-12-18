@@ -150,22 +150,28 @@ def _quota_error(user: Users, quota: Quota, usage: DailyUsage) -> str | None:
     return None
 
 
+def ensure_quota(session: Session, user_id: UUID) -> None:
+    """오늘 한도가 남았는지만 확인한다. 넘었으면 429(+ Retry-After)."""
+    user = session.get(Users, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
+    message = _quota_error(user, quota_for(user), daily_usage(session, user_id))
+    if message:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=message,
+            headers={"Retry-After": str(_seconds_until_midnight())},
+        )
+
+
 def start_request(
     session: Session, user_id: UUID, feature: str, *, enforce_quota: bool = True
 ) -> AIRequests:
     """한도를 확인하고 ``running`` 요청 행을 만든다. 넘었으면 429."""
-    user = session.get(Users, user_id)
-    if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
     if enforce_quota:
-        quota = quota_for(user)
-        message = _quota_error(user, quota, daily_usage(session, user_id))
-        if message:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=message,
-                headers={"Retry-After": str(_seconds_until_midnight())},
-            )
+        ensure_quota(session, user_id)
+    elif session.get(Users, user_id) is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
     request = AIRequests(user_id=user_id, feature=feature)
     session.add(request)
     session.commit()

@@ -187,7 +187,7 @@ function toRubricPayload(rubrics) {
   return items.length ? items : [{ criteria: '논리적 주장과 근거 제시', description: null }];
 }
 
-async function request(path, options = {}) {
+async function sendRequest(path, options = {}) {
   const { skipAuthExpired: _skip, ...fetchOptions } = options;
   const headers = new Headers(options.headers);
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
@@ -231,7 +231,11 @@ async function request(path, options = {}) {
     error.status = response.status;
     throw error;
   }
+  return response;
+}
 
+async function request(path, options = {}) {
+  const response = await sendRequest(path, options);
   if (response.status === 204) return null;
 
   try {
@@ -240,6 +244,33 @@ async function request(path, options = {}) {
     const error = new Error('서버에서 올바르지 않은 응답을 받았습니다.');
     error.status = response.status;
     throw error;
+  }
+}
+
+// Server-Sent Events를 읽는다. EventSource는 Authorization 헤더를 못 실어서
+// fetch 스트림을 직접 읽고 `event:` / `data:` 줄을 나눈다.
+async function streamEvents(path, onEvent) {
+  const response = await sendRequest(path, { headers: { Accept: 'text/event-stream' } });
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
+    let boundary = buffer.indexOf('\n\n');
+    while (boundary !== -1) {
+      const block = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      let event = 'message';
+      const data = [];
+      for (const line of block.split('\n')) {
+        if (line.startsWith('event:')) event = line.slice(6).trim();
+        else if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
+      }
+      if (data.length) onEvent(event, JSON.parse(data.join('\n')));
+      boundary = buffer.indexOf('\n\n');
+    }
+    if (done) return;
   }
 }
 
@@ -375,9 +406,27 @@ export const api = {
       answers,
     };
   },
-  async grade(session) {
+  // 채점은 SSE로 진행 상황을 받는다. onProgress({ stage, done, total })는 단계가
+  // 바뀔 때마다 불린다. stage: started → input_checked → grammar_done → grading(n/N)
+  // → grading_done → output_checked.
+  async grade(session, onProgress) {
     if (!session.answerId) throw new Error('답안을 먼저 저장해주세요.');
-    const response = await request(`/sessions/${session.id}/answers/${session.answerId}/grading`);
+    let response = null;
+    let failure = null;
+    await streamEvents(
+      `/sessions/${session.id}/answers/${session.answerId}/grading/stream`,
+      (event, data) => {
+        if (event === 'progress') onProgress?.(data);
+        else if (event === 'grammar') onProgress?.({ stage: 'grammar', grammar: data });
+        else if (event === 'result') response = data;
+        else if (event === 'error') failure = data;
+      },
+    );
+    if (failure || !response) {
+      const error = new Error(failure?.detail || '채점 결과를 받지 못했어요. 다시 시도해주세요.');
+      error.status = failure?.status;
+      throw error;
+    }
     return toResult(response, {
       id: session.answerId,
       name: session.answerName,
