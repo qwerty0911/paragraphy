@@ -83,21 +83,11 @@ class RateLimiter:
             self._hits.clear()
 
 
-def _env_int(name: str, default: int) -> int:
-    try:
-        return int(os.getenv(name, str(default)))
-    except ValueError:
-        return default
-
-
-GUEST_AI_DAILY_LIMIT = _env_int("GUEST_AI_DAILY_LIMIT", 15)
-
 # 같은 IP에서 Google 로그인 시작은 분당 10회까지.
 login_limiter = RateLimiter(limit=10, window_seconds=60)
 # 새 계정(게스트·Google 첫 로그인) 생성은 IP당 시간당 10개까지.
 signup_limiter = RateLimiter(limit=10, window_seconds=3600)
-# 게스트의 AI 호출(채점, 튜터 대화, 문제 추천 등)은 계정당 24시간에 N회까지.
-guest_ai_limiter = RateLimiter(limit=GUEST_AI_DAILY_LIMIT, window_seconds=86400)
+# AI 기능의 일일 한도는 DB 사용량 기록 기준으로 센다(backend.services.ai_usage).
 
 
 def client_ip(request: Request) -> str:

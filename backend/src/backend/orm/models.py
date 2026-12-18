@@ -12,7 +12,7 @@ from shared.schema.problem import ProblemContent
 from shared.schema.rubric import Rubric as RubricBase
 from shared.schema.skill_report import SkillAssessment
 from shared.schema.tutor import ChatMessage as ChatMessageBase
-from sqlalchemy import UniqueConstraint
+from sqlalchemy import Index, UniqueConstraint
 from sqlmodel import (
     JSON,
     Column,
@@ -392,3 +392,88 @@ class ChatMessages(ChatMessageBase, TimeStampMixin, table=True):
     chat_id: UUID = Field(foreign_key="chat_sessions.id")
 
     chat_session: ChatSessions = Relationship(back_populates="chat_messages")
+
+
+"""
+AI_REQUESTS {
+    uuid id PK
+    uuid user_id FK
+    string feature "grading | tutor_chat | rubric | recommend | ..."
+    string status "running | ok | error"
+    int latency_ms "요청 전체(엔드투엔드)"
+    int llm_call_count
+    int input_tokens
+    int cached_input_tokens
+    int output_tokens
+    int reasoning_tokens
+    float cost_usd "nullable, 단가를 모르는 모델이면 비움"
+    string error "nullable"
+    datetime created_at
+}
+LLM_CALLS {
+    uuid id PK
+    uuid request_id FK
+    string model
+    int input_tokens
+    int cached_input_tokens
+    int output_tokens
+    int reasoning_tokens
+    int latency_ms
+    int ttft_ms "nullable, 첫 토큰까지"
+    float cost_usd "nullable"
+    bool ok
+    string error "nullable"
+    datetime created_at
+}
+"""
+
+
+class AIRequests(TimeStampMixin, table=True):
+    """사용자가 AI 기능을 한 번 쓴 기록(미터링·일일 한도의 단위).
+
+    채점 한 번에도 가드레일·채점 복제본 등 LLM 호출이 여러 번 일어나므로,
+    호출 단위(LLMCalls)와 요청 단위를 나눠 기록한다. 토큰·비용은 조회를 빠르게
+    하려고 요청 행에도 합계를 적어 둔다.
+    """
+
+    __tablename__ = "ai_requests"  # type: ignore
+    __table_args__ = (Index("ix_ai_requests_user_created", "user_id", "created_at"),)
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="users.id")
+    feature: str = Field(max_length=32, index=True)
+    status: str = Field(default="running", max_length=16)
+    latency_ms: int | None = None
+    llm_call_count: int = 0
+    input_tokens: int = 0
+    cached_input_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    cost_usd: float | None = None
+    error: str | None = Field(default=None, max_length=500)
+
+    llm_calls: list["LLMCalls"] = Relationship(
+        back_populates="request",
+        sa_relationship_kwargs={"cascade": "all, delete-orphan"},
+    )
+
+
+class LLMCalls(TimeStampMixin, table=True):
+    """LLM API 호출 1회의 토큰·지연시간·비용."""
+
+    __tablename__ = "llm_calls"  # type: ignore
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    request_id: UUID = Field(foreign_key="ai_requests.id", index=True)
+    model: str = Field(max_length=100)
+    input_tokens: int = 0
+    cached_input_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    latency_ms: int = 0
+    ttft_ms: int | None = None
+    cost_usd: float | None = None
+    ok: bool = True
+    error: str | None = Field(default=None, max_length=500)
+
+    request: AIRequests = Relationship(back_populates="llm_calls")

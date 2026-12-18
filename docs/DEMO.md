@@ -47,6 +47,6 @@ cloudflared tunnel --url http://localhost:5173
 
 ## 보안 메모
 
-- 게스트는 24시간당 AI 호출 `GUEST_AI_DAILY_LIMIT`(기본 15회)까지만 쓸 수 있다.
+- 게스트는 하루(KST 자정 초기화) AI 호출 `GUEST_AI_DAILY_LIMIT`(기본 15회)까지만 쓸 수 있다. 자세한 건 `docs/AI_USAGE.md`.
 - 로그인은 IP당 분당 10회, 가입·게스트 생성은 IP당 시간당 10회로 제한된다.
 - `/webhook/deploy` 는 `DEPLOY_WEBHOOK_SECRET` 이 없으면 꺼져 있다.

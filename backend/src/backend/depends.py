@@ -31,6 +31,7 @@ from backend.orm.crud import (
     CRUDUserAnswer,
     CRUDUserSkillReport,
 )
+from backend.services import ai_usage
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -76,26 +77,18 @@ def get_current_user_id(user_db: UserDBDep, token: AuthDep) -> UUID:
 UserUUIDDep = Annotated[UUID, Depends(get_current_user_id)]
 
 
-def check_guest_ai_quota(user_db: CRUDUser, user_id: UUID) -> None:
-    """게스트 계정이면 AI 호출 횟수를 하나 차감하고, 한도를 넘으면 429를 낸다."""
-    user = user_db.get(user_id)
-    if user is None or not user.is_guest:
-        return
-    if not security.guest_ai_limiter.hit(str(user_id)):
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=(
-                f"게스트는 AI 기능을 하루 {security.GUEST_AI_DAILY_LIMIT}회까지 "
-                "사용할 수 있어요. Google로 로그인하면 계속 이용할 수 있어요."
-            ),
-        )
+def ai_metered(feature: str):
+    """AI 기능 엔드포인트용 의존성: 일일 한도 확인 + 사용량 기록.
 
+    ``dependencies=[ai_metered("grading")]``처럼 쓴다. 엔드포인트가 끝나면
+    (성공이든 실패든) 그 안의 LLM 호출 토큰·비용·지연시간이 DB에 남는다.
+    """
 
-def require_ai_quota(user_db: UserDBDep, user_id: UserUUIDDep) -> None:
-    check_guest_ai_quota(user_db, user_id)
+    async def _dependency(user_id: UserUUIDDep):
+        async with ai_usage.track_ai_request(user_id, feature) as request:
+            yield request
 
-
-AIQuotaDep = Depends(require_ai_quota)
+    return Depends(_dependency)
 
 
 def require_member(user_db: UserDBDep, user_id: UserUUIDDep) -> None:

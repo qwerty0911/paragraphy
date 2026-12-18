@@ -17,6 +17,7 @@ from backend.routers import (
     results,
     sessions,
     skill_reports,
+    usage,
     webhook_listner,
 )
 from backend.services.weekly_report_scheduler import run_weekly_report_scheduler
@@ -65,6 +66,7 @@ app.include_router(problems.router)
 app.include_router(sessions.router)
 app.include_router(results.router)
 app.include_router(skill_reports.router)
+app.include_router(usage.router)
 app.include_router(webhook_listner.router)
 
 
