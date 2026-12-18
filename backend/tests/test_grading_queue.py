@@ -215,6 +215,15 @@ async def _drain(queue, job_id: str) -> list[str]:
     return [e.event async for e in queue.events(job_id, block_ms=1_000) if e]
 
 
+def test_redis_socket_timeout_outlasts_blocking_reads(redis_url):
+    """redis-py 기본 socket_timeout(5초)이면 15초 XREAD BLOCK이 끊긴다."""
+    from backend.services.grading_queue import EVENTS_BLOCK_MS
+
+    queue = RedisStreamsQueue(redis_url)
+    timeout = queue.redis.connection_pool.connection_kwargs["socket_timeout"]
+    assert timeout > EVENTS_BLOCK_MS / 1000
+
+
 def test_redis_worker_processes_and_acks(redis_url, answer, monkeypatch):
     monkeypatch.setattr(grading_worker, "run_grading", fake_stream)
     job = _queued_job(answer)

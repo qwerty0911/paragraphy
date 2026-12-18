@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime
@@ -11,7 +12,6 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from shared.schema.analysis import AnalysisRequest, AnalysisResult
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session
 
 from backend.depends import (
     AnalysisAgentDep,
@@ -19,13 +19,12 @@ from backend.depends import (
     AnalysisSessionDBDep,
     ChatMessageDBDep,
     ChatSessionDBDep,
+    RequestDBDep,
     UserAnswerDBDep,
     UserUUIDDep,
     ai_metered,
 )
-from backend.orm.crud import CRUDAnalysisResult
 from backend.orm.models import AnalysisSessions
-from backend.orm.session import db_engine
 from backend.schema.analysis_result.public import AnalysisResultPublic
 from backend.schema.analysis_session.input import (
     AnalysisSessionCreate,
@@ -43,7 +42,7 @@ from backend.schema.user_answer.input import (
 )
 from backend.services import ai_usage
 from backend.services.deletion import delete_answer_cascade, delete_session_cascade
-from backend.services.grading import save_grading, sse
+from backend.services.grading import save_grading, save_grading_new_session, sse
 
 logger = logging.getLogger(__name__)
 
@@ -272,6 +271,7 @@ def analysis_answer_stream(
     session: ValidSessionDep,
     user_answer_db: UserAnswerDBDep,
     run_grading: GradingStreamDep,
+    request_db: RequestDBDep,
 ) -> StreamingResponse:
     """채점을 SSE로 스트리밍한다.
 
@@ -289,8 +289,9 @@ def analysis_answer_stream(
             detail="Answer not found.",
         )
     # 한도 초과는 스트림을 열기 전에 HTTP 429로 돌려준다.
-    with Session(db_engine) as db:
-        ai_usage.ensure_quota(db, user_id)
+    # 요청 세션을 그대로 쓴다. 새 세션을 열면 요청 하나가 커넥션 두 개를 잡고, 동시 요청이
+    # 많으면 서로 두 번째 커넥션을 기다리다 풀이 막힌다(부하 테스트에서 확인).
+    ai_usage.ensure_quota(request_db, user_id)
 
     # 스트림은 이 함수가 반환된 뒤에 돌기 때문에, 요청 범위의 DB 세션에 묶인 ORM
     # 객체는 여기서 미리 값으로 꺼내 둔다.
@@ -300,6 +301,7 @@ def analysis_answer_stream(
         user_identifier=str(session.user_id),
         session_id=str(session_id),
     )
+    request_db.close()  # 스트림 동안 커넥션을 붙잡지 않는다
 
     async def events() -> AsyncIterator[str]:
         try:
@@ -321,8 +323,9 @@ def analysis_answer_stream(
                         result = payload
                 if result is None:
                     raise ValueError("채점 결과가 비어 있습니다.")
-                with Session(db_engine) as db:
-                    saved = save_grading(CRUDAnalysisResult(db), answer_id, result)
+                saved = await asyncio.to_thread(
+                    save_grading_new_session, answer_id, result
+                )
                 yield sse("result", saved)
         except HTTPException as exc:
             yield sse("error", {"status": exc.status_code, "detail": exc.detail})

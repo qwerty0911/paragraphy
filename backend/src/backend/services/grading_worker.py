@@ -25,12 +25,9 @@ from uuid import UUID
 
 from agent.facade import GradingEvent, stream_grading
 from shared.schema.analysis import AnalysisRequest, AnalysisResult
-from sqlmodel import Session
 
-from backend.orm.crud import CRUDAnalysisResult
-from backend.orm.session import db_engine
 from backend.services import ai_usage
-from backend.services.grading import build_grading_request, save_grading
+from backend.services.grading import load_grading_request, save_grading_new_session
 from backend.services.grading_queue import Delivery, GradingQueue
 
 logger = logging.getLogger(__name__)
@@ -52,7 +49,7 @@ async def process(queue: GradingQueue, delivery: Delivery) -> None:
         reason = f"{attempts - 1}번 시도했지만 끝내지 못했어요."
         await queue.set_state(job.job_id, status="failed", error=reason)
         await queue.publish(job.job_id, "error", {"status": 500, "detail": reason})
-        ai_usage.cancel_request(UUID(job.usage_request_id))
+        await asyncio.to_thread(ai_usage.cancel_request, UUID(job.usage_request_id))
         await queue.dead_letter(delivery, reason)
         return
 
@@ -70,10 +67,10 @@ async def process(queue: GradingQueue, delivery: Delivery) -> None:
     try:
         # 실패해도 LLM을 부르기 전이면 미터링이 요청 행을 지워 한도에서 빼 준다.
         async with ai_usage.track_existing_request(UUID(job.usage_request_id)):
-            with Session(db_engine) as db:
-                grading_request = build_grading_request(
-                    db, UUID(job.session_id), UUID(job.answer_id)
-                )
+            # DB 호출은 스레드에서: 루프를 막으면 같은 루프의 다른 작업·요청도 멈춘다.
+            grading_request = await asyncio.to_thread(
+                load_grading_request, UUID(job.session_id), UUID(job.answer_id)
+            )
             if grading_request is None:
                 raise LookupError("답안을 찾을 수 없어요. 삭제됐을 수 있어요.")
             result: AnalysisResult | None = None
@@ -95,10 +92,9 @@ async def process(queue: GradingQueue, delivery: Delivery) -> None:
                     result = payload
             if result is None:
                 raise ValueError("채점 결과가 비어 있습니다.")
-            with Session(db_engine) as db:
-                saved = save_grading(
-                    CRUDAnalysisResult(db), UUID(job.answer_id), result
-                )
+            saved = await asyncio.to_thread(
+                save_grading_new_session, UUID(job.answer_id), result
+            )
 
         await queue.set_state(job.job_id, status="done", result_id=str(saved.id))
         await queue.publish(job.job_id, "result", saved.model_dump(mode="json"))

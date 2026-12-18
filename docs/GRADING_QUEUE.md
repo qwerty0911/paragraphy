@@ -159,6 +159,10 @@ docker compose exec redis redis-cli XRANGE paragraphy:grading:dead - +    # 실�
 지금 규모(파이 한 대, 채점 하루 수십~수백 건)에서는 Redis 하나로 큐·상태·이벤트를 다 처리하는 편이
 운영 부담이 훨씬 작아서 Redis Streams를 골랐다.
 
+## 부하 테스트
+
+30명 동시 채점에서 동기 SSE 0/30 → 큐 30/30. 수치와 재현 방법은 [LOAD_TEST.md](LOAD_TEST.md).
+
 ## 테스트
 
 `backend/tests/test_grading_queue.py`

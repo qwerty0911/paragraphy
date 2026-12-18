@@ -147,6 +147,7 @@ flowchart LR
   - 결과 저장 뒤에 ack(at-least-once). 죽은 워커의 작업은 `XAUTOCLAIM`으로 다른 워커가 회수하고, 최대 시도를 넘으면 dead letter로 보냅니다.
   - 동시 채점 수 = 워커 수 × 동시성이라 `--scale worker=N`으로 늘립니다. 큐는 인터페이스 뒤에 있어 Kafka로 바꿀 수 있습니다.
   - 미터링과 연결: 대기 중인 작업도 한도에 잡히고, 워커는 큐에 넣을 때 만든 사용량 행을 채웁니다.
+- **부하 테스트** ([docs/LOAD_TEST.md](docs/LOAD_TEST.md)): k6로 30명이 동시에 채점하는 상황을 지연·rate limit을 흉내 낸 가짜 LLM에 붙여 쟀습니다. 기존 동기 SSE는 **0/30** 성공(DB 커넥션 풀 교착으로 다른 API까지 멈춤), 교착을 고쳐도 공급자 429 폭주로 2/30이었고, 큐는 워커 1개(파이 설정)에서 **30/30**, 429 0회, 다른 API p95 8ms였습니다. 워커 2개면 채점 완료 p95가 126초 → 67초로 줄었습니다.
 
 ### CI/CD와 셀프 호스팅 배포
 
@@ -174,7 +175,7 @@ flowchart LR
 | Backend | Python 3.14, FastAPI, SQLModel(SQLAlchemy), Alembic, PyJWT, httpx |
 | Database | PostgreSQL 17 (Supabase / 로컬 Docker), Redis 7 (Streams, 작업 큐) |
 | Frontend | React, Vite, React Router, Recharts |
-| Infra | Docker Compose, nginx, Cloudflare Tunnel, Raspberry Pi, GitHub Actions(CI/CD), uv 워크스페이스, Ruff |
+| Infra | Docker Compose, k6, nginx, Cloudflare Tunnel, Raspberry Pi, GitHub Actions(CI/CD), uv 워크스페이스, Ruff |
 
 ---
 
@@ -214,6 +215,7 @@ cd frontend && npm ci && npm run build
 | [docs/AI_USAGE.md](docs/AI_USAGE.md) | AI 사용량 미터링과 일일 한도 |
 | [docs/GRADING_SSE.md](docs/GRADING_SSE.md) | 채점 진행 상황 SSE |
 | [docs/GRADING_QUEUE.md](docs/GRADING_QUEUE.md) | 비동기 채점 작업 큐(Redis Streams), 워커, 재처리·dead letter |
+| [docs/LOAD_TEST.md](docs/LOAD_TEST.md) | k6 부하 테스트: 동기 SSE vs 큐, 찾아 고친 교착 문제, 재현 방법 |
 | [docs/DEPLOY_PI.md](docs/DEPLOY_PI.md) | 라즈베리파이 배포, Cloudflare Tunnel, GitHub Actions 자동 배포(CD) |
 | [docs/DEMO.md](docs/DEMO.md) | 터널로 외부 공개 데모 띄우기 |
 | [agent/README.md](agent/README.md) | LangGraph 에이전트 구조, 채점 모델 벤치마크, RAG 평가, Langfuse |

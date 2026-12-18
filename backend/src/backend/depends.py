@@ -17,6 +17,7 @@ from shared.protocol import (
     SkillReportAgentProtocol,
     TutorChatAgentProtocol,
 )
+from sqlmodel import Session
 
 from backend import security
 from backend.orm.crud import (
@@ -31,6 +32,7 @@ from backend.orm.crud import (
     CRUDUserAnswer,
     CRUDUserSkillReport,
 )
+from backend.orm.session import get_session
 from backend.services import ai_usage
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -50,6 +52,10 @@ def get_bearer_token(
 
 
 AuthDep = Annotated[str, Depends(get_bearer_token)]
+# 요청 하나가 공유하는 DB 세션(CRUD 의존성들도 같은 세션을 받는다). SSE처럼 응답이 오래
+# 열려 있는 엔드포인트는 스트림을 돌려주기 전에 ``close()``해서 커넥션을 풀에 돌려준다.
+# 안 그러면 동시 스트림 수만큼 커넥션을 붙잡아 풀이 바닥난다(부하 테스트에서 확인).
+RequestDBDep = Annotated[Session, Depends(get_session)]
 UserDBDep = Annotated[CRUDUser, Depends()]
 ProblemDBDep = Annotated[CRUDProblem, Depends()]
 AnalysisSessionDBDep = Annotated[CRUDAnalysisSession, Depends()]
