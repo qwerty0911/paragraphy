@@ -117,9 +117,11 @@ export default function CompareTable({
                       ) : (
                         <span className="compare-th-name">{name}</span>
                       )}
+                    </span>
+                    <span className="compare-th-date">
+                      {formatShortDate(item.answerCreatedAt)}
                       {isLatest && <span className="compare-latest-pill">최신</span>}
                     </span>
-                    <span className="compare-th-date">{formatShortDate(item.answerCreatedAt)}</span>
                     {item.answerId === selectedAnswerId && (
                       <span className="compare-current-label">현재 선택</span>
                     )}

@@ -119,12 +119,12 @@
 }
 
 .compare-latest-pill {
-  flex: 0 0 auto;
+  margin-left: 6px;
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--color-primary);
   color: #fff;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1.6;
 }
@@ -274,11 +274,16 @@
   text-align: center;
 }
 
+/* 카드 묶음이 페이지 밖으로 밀려나지 않도록, 넘칠 때는 이 안에서만 스크롤한다. */
+.page:has(> .comparison-scroll) {
+  min-width: 0;
+}
+
 .comparison-scroll {
   --comparison-horizontal-padding: 38px;
   width: 100%;
-  overflow-x: auto;
-  padding-bottom: 8px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .comparison-scroll-content {
@@ -286,16 +291,15 @@
   flex-direction: column;
   align-items: stretch;
   width: calc(var(--comparison-content-width) + var(--comparison-horizontal-padding));
-  min-width: calc(var(--comparison-content-width) + var(--comparison-horizontal-padding));
+  max-width: 100%;
 }
 
 .comparison-scroll-content .compare-table-wrap {
-  overflow: visible;
+  overflow-x: auto;
 }
 
 .comparison-scroll-content .compare-table {
-  width: 100%;
-  min-width: 100%;
+  width: max(100%, var(--comparison-table-width));
   table-layout: fixed;
 }
 
@@ -311,6 +315,7 @@
   width: var(--comparison-item-width);
   min-width: var(--comparison-item-width);
   max-width: var(--comparison-item-width);
+  padding-inline: 8px;
 }
 
 @media (max-width: 600px) {
