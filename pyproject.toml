@@ -1,7 +1,7 @@
 [project]
 name = "paragraphy"
 version = "0.1.0"
-description = "Yeardream final project"
+description = "AI essay grading and tutoring service"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = []
