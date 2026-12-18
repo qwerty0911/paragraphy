@@ -46,25 +46,25 @@ export default function ComparisonPage({ user, session, onLoad }) {
 
   const resultCount = session.results.length;
   const totalDelta = resultCount > 1 ? session.results.at(-1).score - session.results[0].score : 0;
-  const comparisonMinContentWidth =
-    COMPARISON_LABEL_MIN_WIDTH + COMPARISON_ITEM_MIN_WIDTH * resultCount;
-  const comparisonMaxContentWidth =
-    COMPARISON_LABEL_MAX_WIDTH + COMPARISON_ITEM_MAX_WIDTH * resultCount;
-  const targetContentWidth = Math.min(
-    comparisonMaxContentWidth,
-    Math.max(comparisonMinContentWidth, comparisonAvailableWidth || comparisonMinContentWidth),
-  );
-  const labelRoom = COMPARISON_LABEL_MAX_WIDTH - COMPARISON_LABEL_MIN_WIDTH;
-  const itemRoom = COMPARISON_ITEM_MAX_WIDTH - COMPARISON_ITEM_MIN_WIDTH;
-  const totalRoom = labelRoom + itemRoom * resultCount;
-  const contentExpansion = targetContentWidth - comparisonMinContentWidth;
+  // 표 첫 열과 차트 Y축 폭을 같게 두고, 남는 폭을 회차 열이 나눠 가진다.
+  // 화면 폭에 맞춰 줄이고, 그래도 넘치면 카드는 화면 폭에 두고 표만 카드 안에서 가로 스크롤한다.
+  const availableWidth = comparisonAvailableWidth || 720;
   const comparisonLabelWidth = Math.round(
-    COMPARISON_LABEL_MIN_WIDTH + (contentExpansion * labelRoom) / totalRoom,
+    Math.min(
+      COMPARISON_LABEL_MAX_WIDTH,
+      Math.max(COMPARISON_LABEL_MIN_WIDTH, availableWidth * 0.26),
+    ),
   );
-  const comparisonItemWidth = Math.round(
-    COMPARISON_ITEM_MIN_WIDTH + (contentExpansion * itemRoom) / totalRoom,
+  const comparisonItemWidth = Math.floor(
+    Math.min(
+      COMPARISON_ITEM_MAX_WIDTH,
+      Math.max(COMPARISON_ITEM_MIN_WIDTH, (availableWidth - comparisonLabelWidth) / resultCount),
+    ),
   );
-  const comparisonContentWidth = comparisonLabelWidth + comparisonItemWidth * resultCount;
+  const comparisonTableWidth = comparisonLabelWidth + comparisonItemWidth * resultCount;
+  const comparisonFits =
+    !comparisonAvailableWidth || comparisonTableWidth <= comparisonAvailableWidth;
+  const comparisonContentWidth = comparisonFits ? comparisonTableWidth : comparisonAvailableWidth;
 
   return (
     <div className="page">
@@ -113,13 +113,14 @@ export default function ComparisonPage({ user, session, onLoad }) {
             '--comparison-content-width': `${comparisonContentWidth}px`,
             '--comparison-label-width': `${comparisonLabelWidth}px`,
             '--comparison-item-width': `${comparisonItemWidth}px`,
+            '--comparison-table-width': `${comparisonTableWidth}px`,
           }}
         >
           <div className="comparison-scroll-content">
             <ComparisonChart
               results={session.results}
               truncate={false}
-              labelWidth={comparisonLabelWidth}
+              labelWidth={comparisonFits ? comparisonLabelWidth : 40}
             />
             <CompareTable
               results={session.results}
