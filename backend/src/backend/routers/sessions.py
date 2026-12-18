@@ -1,4 +1,3 @@
-import json
 import logging
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime
@@ -27,10 +26,6 @@ from backend.depends import (
 from backend.orm.crud import CRUDAnalysisResult
 from backend.orm.models import AnalysisSessions
 from backend.orm.session import db_engine
-from backend.schema.analysis_result.input import (
-    AnalysisResultCreate,
-    AnalysisResultUpdate,
-)
 from backend.schema.analysis_result.public import AnalysisResultPublic
 from backend.schema.analysis_session.input import (
     AnalysisSessionCreate,
@@ -48,6 +43,7 @@ from backend.schema.user_answer.input import (
 )
 from backend.services import ai_usage
 from backend.services.deletion import delete_answer_cascade, delete_session_cascade
+from backend.services.grading import save_grading, sse
 
 logger = logging.getLogger(__name__)
 
@@ -258,37 +254,7 @@ async def analysis_answer(
             session_id=str(session_id),
         )
     )
-    return _save_grading(analysis_result_db, answer_id, res)
-
-
-def _save_grading(
-    analysis_result_db: CRUDAnalysisResult, answer_id: UUID, res: AnalysisResult
-) -> AnalysisResultPublic:
-    """채점 결과를 저장한다. 다시 채점하면 기존 결과를 덮어쓴다."""
-    existing = analysis_result_db.get_by_answer(answer_id)
-    if existing is not None:
-        updated = analysis_result_db.update(
-            existing.id, AnalysisResultUpdate(**res.model_dump())
-        )
-        if updated is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Analysis result not found.",
-            )
-        return AnalysisResultPublic.model_validate(updated)
-    res_db = analysis_result_db.create(
-        AnalysisResultCreate(answer_id=answer_id, **res.model_dump())
-    )
-    return AnalysisResultPublic.model_validate(res_db)
-
-
-def _sse(event: str, data: object) -> str:
-    """Server-Sent Events 한 건. data는 JSON 한 줄로 보낸다."""
-    if isinstance(data, BaseModel):
-        payload = data.model_dump_json()
-    else:
-        payload = json.dumps(data, ensure_ascii=False, default=str)
-    return f"event: {event}\ndata: {payload}\n\n"
+    return save_grading(analysis_result_db, answer_id, res)
 
 
 def get_grading_stream() -> GradingStreamFn:
@@ -338,31 +304,31 @@ def analysis_answer_stream(
     async def events() -> AsyncIterator[str]:
         try:
             async with ai_usage.track_ai_request(user_id, "grading"):
-                yield _sse("progress", {"stage": "started"})
+                yield sse("progress", {"stage": "started"})
                 result: AnalysisResult | None = None
                 async for kind, payload in run_grading(grading_request):
                     if kind == "stage":
-                        yield _sse("progress", {"stage": payload})
+                        yield sse("progress", {"stage": payload})
                     elif kind == "replica":
                         done, total = payload
-                        yield _sse(
+                        yield sse(
                             "progress",
                             {"stage": "grading", "done": done, "total": total},
                         )
                     elif kind == "grammar":
-                        yield _sse("grammar", payload)
+                        yield sse("grammar", payload)
                     elif kind == "result":
                         result = payload
                 if result is None:
                     raise ValueError("채점 결과가 비어 있습니다.")
                 with Session(db_engine) as db:
-                    saved = _save_grading(CRUDAnalysisResult(db), answer_id, result)
-                yield _sse("result", saved)
+                    saved = save_grading(CRUDAnalysisResult(db), answer_id, result)
+                yield sse("result", saved)
         except HTTPException as exc:
-            yield _sse("error", {"status": exc.status_code, "detail": exc.detail})
+            yield sse("error", {"status": exc.status_code, "detail": exc.detail})
         except Exception as exc:  # 스트림이 열린 뒤라 HTTP 상태로는 못 알린다
             logger.exception("SSE 채점 실패")
-            yield _sse("error", {"status": 500, "detail": f"채점에 실패했어요: {exc}"})
+            yield sse("error", {"status": 500, "detail": f"채점에 실패했어요: {exc}"})
 
     return StreamingResponse(
         events(),

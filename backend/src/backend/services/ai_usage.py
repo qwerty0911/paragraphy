@@ -165,14 +165,23 @@ def ensure_quota(session: Session, user_id: UUID) -> None:
 
 
 def start_request(
-    session: Session, user_id: UUID, feature: str, *, enforce_quota: bool = True
+    session: Session,
+    user_id: UUID,
+    feature: str,
+    *,
+    enforce_quota: bool = True,
+    status: str = "running",
 ) -> AIRequests:
-    """한도를 확인하고 ``running`` 요청 행을 만든다. 넘었으면 429."""
+    """한도를 확인하고 요청 행을 만든다. 넘었으면 429.
+
+    큐에 넣는 작업은 ``status="queued"``로 만든다. 대기 중인 작업도 한도에 잡혀서
+    작업을 잔뜩 쌓아 한도를 넘기는 일을 막는다.
+    """
     if enforce_quota:
         ensure_quota(session, user_id)
     elif session.get(Users, user_id) is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
-    request = AIRequests(user_id=user_id, feature=feature)
+    request = AIRequests(user_id=user_id, feature=feature, status=status)
     session.add(request)
     session.commit()
     session.refresh(request)
@@ -242,28 +251,63 @@ async def track_ai_request(
     """
     with Session(db_engine) as session:
         request = start_request(session, user_id, feature, enforce_quota=enforce_quota)
-        started = time.perf_counter()
-        error: BaseException | None = None
-        with collect_usage() as collector:
+        async with _meter(session, request, keep_empty=keep_empty):
+            yield request
+
+
+@asynccontextmanager
+async def track_existing_request(request_id: UUID) -> AsyncIterator[AIRequests]:
+    """큐에 넣을 때 만든 요청 행(``queued``)에 워커가 사용량을 채운다.
+
+    워커가 죽었다가 다시 처리하면 같은 행을 덮어쓴다(마지막 시도 기준).
+    """
+    with Session(db_engine) as session:
+        request = session.get(AIRequests, request_id)
+        if request is None:
+            raise LookupError(f"ai_requests 행이 없습니다: {request_id}")
+        request.status = "running"
+        session.add(request)
+        session.commit()
+        session.refresh(request)
+        async with _meter(session, request, keep_empty=True):
+            yield request
+
+
+@asynccontextmanager
+async def _meter(
+    session: Session, request: AIRequests, *, keep_empty: bool
+) -> AsyncIterator[None]:
+    started = time.perf_counter()
+    error: BaseException | None = None
+    with collect_usage() as collector:
+        try:
+            yield
+        except BaseException as exc:
+            error = exc
+            raise
+        finally:
             try:
-                yield request
-            except BaseException as exc:
-                error = exc
-                raise
-            finally:
-                try:
-                    if not collector.calls and (error is not None or not keep_empty):
-                        # 404처럼 LLM을 부르기 전에 끝난 실패는 비용이 없으므로
-                        # 한도에서 빼 준다.
-                        session.delete(request)
-                        session.commit()
-                    else:
-                        finish_request(
-                            session,
-                            request,
-                            list(collector.calls),
-                            latency_ms=round((time.perf_counter() - started) * 1000),
-                            error=error,
-                        )
-                except Exception:  # 미터링 실패가 응답을 망치면 안 된다
-                    logger.exception("AI 사용량 기록 실패 (request=%s)", request.id)
+                if not collector.calls and (error is not None or not keep_empty):
+                    # 404처럼 LLM을 부르기 전에 끝난 실패는 비용이 없으므로
+                    # 한도에서 빼 준다.
+                    session.delete(request)
+                    session.commit()
+                else:
+                    finish_request(
+                        session,
+                        request,
+                        list(collector.calls),
+                        latency_ms=round((time.perf_counter() - started) * 1000),
+                        error=error,
+                    )
+            except Exception:  # 미터링 실패가 응답을 망치면 안 된다
+                logger.exception("AI 사용량 기록 실패 (request=%s)", request.id)
+
+
+def cancel_request(request_id: UUID) -> None:
+    """큐에 넣지 못한 요청 행을 지워 한도에서 빼 준다."""
+    with Session(db_engine) as session:
+        request = session.get(AIRequests, request_id)
+        if request is not None:
+            session.delete(request)
+            session.commit()

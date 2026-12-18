@@ -1,0 +1,292 @@
+"""비동기 채점 큐 테스트.
+
+1. 메모리 큐(REDIS_URL 없음): API → 큐 → (API 안의) 워커 → 이벤트 SSE까지 한 번에.
+2. 실제 Redis Streams: 컨슈머 그룹 배달, ack, 멈춘 작업 회수(XAUTOCLAIM), dead letter.
+   ``redis-server``가 있거나 ``REDIS_TEST_URL``(빈 테스트용 Redis)이 있을 때만 돈다.
+"""
+
+import asyncio
+import os
+import shutil
+import socket
+import subprocess
+import time
+from uuid import UUID
+
+import pytest
+from sqlmodel import Session, select
+from test_grading_stream import _auth, failing_stream, fake_stream
+
+from backend.orm.models import AIRequests
+from backend.orm.session import db_engine
+from backend.services import ai_usage, grading_worker
+from backend.services.grading_queue import GradingJob, RedisStreamsQueue
+
+
+def _parse_sse(text: str) -> list[tuple[str, str, dict]]:
+    """(id, event, data) 목록. retry·keepalive 블록은 건너뛴다."""
+    import json
+
+    events = []
+    for block in text.strip().split("\n\n"):
+        fields = dict(
+            line.split(": ", 1) for line in block.splitlines() if ": " in line
+        )
+        if "event" in fields:
+            events.append((fields["id"], fields["event"], json.loads(fields["data"])))
+    return events
+
+
+@pytest.fixture
+def answer(client):
+    from backend import security
+
+    security.signup_limiter.reset()
+    token = client.post("/auth/guest").json()["access_token"]
+    problem_id = client.get("/problems/", headers=_auth(token)).json()[0]["id"]
+    session_id = client.post(
+        "/sessions/", json={"problem_id": problem_id}, headers=_auth(token)
+    ).json()["id"]
+    answer_id = client.post(
+        f"/sessions/{session_id}/answers",
+        json={"user_answer": "제 답안입니다.", "status": "submitted"},
+        headers=_auth(token),
+    ).json()["answer_id"]
+    user_id = client.get("/auth/me", headers=_auth(token)).json()["id"]
+    return {
+        "token": token,
+        "user_id": user_id,
+        "session_id": session_id,
+        "answer_id": answer_id,
+        "jobs_url": f"/sessions/{session_id}/answers/{answer_id}/grading/jobs",
+    }
+
+
+def _requests_of(user_id: str) -> list[AIRequests]:
+    with Session(db_engine) as db:
+        return list(
+            db.exec(select(AIRequests).where(AIRequests.user_id == UUID(user_id))).all()
+        )
+
+
+# ---- 메모리 큐: API 전체 흐름 ------------------------------------------------------
+
+
+def test_job_flow_queues_grades_and_streams(client, answer, monkeypatch):
+    monkeypatch.setattr(grading_worker, "run_grading", fake_stream)
+    headers = _auth(answer["token"])
+
+    accepted = client.post(answer["jobs_url"], headers=headers)
+    assert accepted.status_code == 202
+    body = accepted.json()
+    assert body["status"] == "queued"
+    job_id = body["job_id"]
+
+    response = client.get(body["events_url"], headers=headers)
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["x-accel-buffering"] == "no"
+    events = _parse_sse(response.text)
+    names = [name for _, name, _ in events]
+    assert names == [
+        "progress",  # queued
+        "progress",  # started (워커가 꺼냄)
+        "progress",  # input_checked
+        "grammar",
+        "progress",  # grading 1/1
+        "progress",  # grading_done
+        "result",
+    ]
+    assert events[0][2] == {"stage": "queued"}
+    assert events[1][2]["stage"] == "started" and events[1][2]["attempt"] == 1
+    result = events[-1][2]
+    assert result["criteria_scores"][0]["score"] == 4
+
+    status = client.get(f"/grading/jobs/{job_id}", headers=headers).json()
+    assert status["status"] == "done" and status["result_id"] == result["id"]
+
+    # 큐에 넣을 때 만든 행 하나에 워커의 LLM 사용량이 채워진다.
+    [request] = _requests_of(answer["user_id"])
+    assert request.feature == "grading" and request.status == "ok"
+    assert request.input_tokens == 500 and request.llm_call_count == 1
+
+    # Last-Event-ID로 다시 붙으면 그 뒤 이벤트만 받는다.
+    resumed = client.get(
+        body["events_url"], headers={**headers, "Last-Event-ID": events[3][0]}
+    )
+    assert [e[1] for e in _parse_sse(resumed.text)] == names[4:]
+
+
+def test_other_user_cannot_see_job(client, answer, monkeypatch):
+    monkeypatch.setattr(grading_worker, "run_grading", fake_stream)
+    job_id = client.post(answer["jobs_url"], headers=_auth(answer["token"])).json()[
+        "job_id"
+    ]
+    other = client.post("/auth/guest").json()["access_token"]
+    assert (
+        client.get(f"/grading/jobs/{job_id}", headers=_auth(other)).status_code == 404
+    )
+    events = client.get(f"/grading/jobs/{job_id}/events", headers=_auth(other))
+    assert events.status_code == 404
+    # 남은 이벤트를 비워 둔다.
+    client.get(f"/grading/jobs/{job_id}/events", headers=_auth(answer["token"]))
+
+
+def test_failed_job_emits_error_and_refunds_quota(client, answer, monkeypatch):
+    monkeypatch.setattr(grading_worker, "run_grading", failing_stream)
+    headers = _auth(answer["token"])
+    body = client.post(answer["jobs_url"], headers=headers).json()
+    events = _parse_sse(client.get(body["events_url"], headers=headers).text)
+    assert events[-1][1] == "error" and "차단" in events[-1][2]["detail"]
+    status = client.get(f"/grading/jobs/{body['job_id']}", headers=headers).json()
+    assert status["status"] == "failed"
+    # LLM을 부르기 전에 실패했으니 한도에서 빠진다.
+    assert _requests_of(answer["user_id"]) == []
+
+
+def test_enqueue_checks_quota_and_answer(client, answer, monkeypatch):
+    monkeypatch.setattr(grading_worker, "run_grading", fake_stream)
+    monkeypatch.setenv("GUEST_AI_DAILY_LIMIT", "1")
+    headers = _auth(answer["token"])
+    first = client.post(answer["jobs_url"], headers=headers)
+    assert first.status_code == 202
+    # 대기 중인 작업도 한도에 잡힌다.
+    blocked = client.post(answer["jobs_url"], headers=headers)
+    assert blocked.status_code == 429 and "retry-after" in blocked.headers
+    client.get(first.json()["events_url"], headers=headers)
+
+    missing = (
+        f"/sessions/{answer['session_id']}/answers/"
+        "00000000-0000-0000-0000-000000000000/grading/jobs"
+    )
+    monkeypatch.setenv("GUEST_AI_DAILY_LIMIT", "15")
+    assert client.post(missing, headers=headers).status_code == 404
+
+
+# ---- 실제 Redis Streams ---------------------------------------------------------
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def redis_url():
+    url = os.getenv("REDIS_TEST_URL")
+    if url:
+        yield url
+        return
+    binary = shutil.which("redis-server")
+    if binary is None:
+        pytest.skip("redis-server도 REDIS_TEST_URL도 없어 Redis 테스트를 건너뜁니다.")
+    port = _free_port()
+    proc = subprocess.Popen(
+        [binary, "--port", str(port), "--save", "", "--appendonly", "no"],
+        stdout=subprocess.DEVNULL,
+    )
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+            break
+        except OSError:
+            time.sleep(0.05)
+    yield f"redis://127.0.0.1:{port}/0"
+    proc.terminate()
+    proc.wait(timeout=5)
+
+
+def _queued_job(answer) -> GradingJob:
+    with Session(db_engine) as db:
+        request = ai_usage.start_request(
+            db, UUID(answer["user_id"]), "grading", status="queued"
+        )
+    return GradingJob(
+        job_id=f"test-{request.id.hex}",
+        user_id=answer["user_id"],
+        session_id=answer["session_id"],
+        answer_id=answer["answer_id"],
+        usage_request_id=str(request.id),
+    )
+
+
+async def _drain(queue, job_id: str) -> list[str]:
+    return [e.event async for e in queue.events(job_id, block_ms=1_000) if e]
+
+
+def test_redis_worker_processes_and_acks(redis_url, answer, monkeypatch):
+    monkeypatch.setattr(grading_worker, "run_grading", fake_stream)
+    job = _queued_job(answer)
+
+    async def scenario():
+        queue = RedisStreamsQueue(redis_url)
+        await queue.redis.flushdb()
+        await queue.set_state(job.job_id, status="queued", user_id=job.user_id)
+        await queue.enqueue(job)
+
+        delivery = await queue.next_delivery("worker-a", block_ms=1_000)
+        assert delivery is not None and delivery.job == job
+        await grading_worker.process(queue, delivery)
+
+        names = await _drain(queue, job.job_id)
+        state = await queue.get_state(job.job_id)
+        pending = await queue.redis.xpending(queue.jobs_key, "graders")
+        await queue.close()
+        return names, state, pending
+
+    names, state, pending = asyncio.run(scenario())
+    assert names[0] == "progress" and names[-1] == "result"
+    assert state["status"] == "done" and state["attempts"] == "1"
+    assert pending["pending"] == 0  # ack됨
+    [request] = _requests_of(answer["user_id"])
+    assert request.status == "ok" and request.input_tokens == 500
+
+
+def test_redis_reclaims_stalled_job(redis_url, answer, monkeypatch):
+    """worker-a가 꺼낸 뒤 죽으면(ack 없음) worker-b가 XAUTOCLAIM으로 가져간다."""
+    monkeypatch.setattr(grading_worker, "run_grading", fake_stream)
+    job = _queued_job(answer)
+
+    async def scenario():
+        queue = RedisStreamsQueue(redis_url, claim_idle_ms=50)
+        await queue.redis.flushdb()
+        await queue.enqueue(job)
+        first = await queue.next_delivery("worker-a", block_ms=1_000)
+        await queue.incr_attempts(job.job_id)  # worker-a가 시작만 하고 죽음
+        assert await queue.next_delivery("worker-b", block_ms=10) is None
+        await asyncio.sleep(0.1)
+        second = await queue.next_delivery("worker-b", block_ms=1_000)
+        assert second is not None and second.message_id == first.message_id
+        await grading_worker.process(queue, second)
+        state = await queue.get_state(job.job_id)
+        await queue.close()
+        return state
+
+    state = asyncio.run(scenario())
+    assert state["status"] == "done" and state["attempts"] == "2"
+
+
+def test_redis_dead_letters_after_max_attempts(redis_url, answer, monkeypatch):
+    monkeypatch.setattr(grading_worker, "run_grading", fake_stream)
+    monkeypatch.setenv("GRADING_MAX_ATTEMPTS", "1")
+    job = _queued_job(answer)
+
+    async def scenario():
+        queue = RedisStreamsQueue(redis_url)
+        await queue.redis.flushdb()
+        await queue.set_state(job.job_id, attempts="1")  # 이미 한 번 시도함
+        await queue.enqueue(job)
+        delivery = await queue.next_delivery("worker-a", block_ms=1_000)
+        await grading_worker.process(queue, delivery)
+        names = await _drain(queue, job.job_id)
+        dead = await queue.redis.xrange(queue.dead_key)
+        pending = await queue.redis.xpending(queue.jobs_key, "graders")
+        await queue.close()
+        return names, dead, pending
+
+    names, dead, pending = asyncio.run(scenario())
+    assert names == ["error"]
+    assert len(dead) == 1 and dead[0][1]["job_id"] == job.job_id
+    assert pending["pending"] == 0
+    assert _requests_of(answer["user_id"]) == []  # 한도 환불

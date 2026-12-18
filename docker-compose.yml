@@ -44,9 +44,57 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - PROBLEM_PATH=/app/essay_problems
+      # 채점 작업 큐. 비우면 API 프로세스 안의 메모리 큐로 돈다 (docs/GRADING_QUEUE.md).
+      - REDIS_URL=redis://redis:6379/0
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # 채점 워커: backend와 같은 이미지로 큐에서 작업을 꺼내 채점한다.
+  # 핫리로드가 없으니 워커 코드를 고친 뒤에는 docker compose restart worker
+  # 늘리기: docker compose up -d --scale worker=3
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: development
+    command: ["python", "-m", "backend.worker"]
+    volumes:
+      - ./backend:/app/backend
+      - ./agent:/app/agent
+      - ./shared:/app/shared
+    env_file:
+      - path: ./backend/.env
+        required: false
+      - path: ./agent/.env
+        required: false
+    environment:
+      - PYTHONUNBUFFERED=1
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+
+  # 채점 작업 큐(Redis Streams). AOF로 재시작해도 대기 작업이 남는다.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      # 내 컴퓨터에서 redis-cli로 볼 때: localhost:6380
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
   frontend:
     build:
@@ -70,3 +118,4 @@ services:
 
 volumes:
   pgdata:
+  redisdata:
