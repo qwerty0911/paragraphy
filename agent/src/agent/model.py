@@ -46,7 +46,11 @@ def _callbacks() -> list[BaseCallbackHandler]:
 
 
 @lru_cache(maxsize=8)
-def _create_chat_model(temperature: float | None = None) -> BaseChatModel:
+def _create_chat_model(
+    temperature: float | None = None,
+    model: str | None = None,
+    reasoning_effort: str | None = None,
+) -> BaseChatModel:
     """환경 설정으로 LangChain ChatModel을 생성한다.
 
     temperature는 채점처럼 호출별로 낮은 변동성이 필요한 경로에서만 전달한다.
@@ -71,8 +75,10 @@ def _create_chat_model(temperature: float | None = None) -> BaseChatModel:
     if settings.ai_cloud_max_tokens is not None:
         # langchain-openai는 이 값을 `max_completion_tokens`로 전송한다.
         kwargs["max_tokens"] = settings.ai_cloud_max_tokens
+    if reasoning_effort:
+        kwargs["reasoning_effort"] = reasoning_effort
     return init_chat_model(
-        model=settings.ai_cloud_model,
+        model=model or settings.ai_cloud_model,
         model_provider="openai",
         api_key=settings.ai_cloud_api_key,
         base_url=settings.ai_cloud_base_url,
@@ -90,6 +96,8 @@ def get_structured_model[T: BaseModel](
     schema: type[T],
     *,
     temperature: float | None = None,
+    model: str | None = None,
+    reasoning_effort: str | None = None,
 ) -> Runnable[LanguageModelInput, T]:
     """주어진 Pydantic schema로 구조화 출력을 활성화한 모델을 반환한다.
 
@@ -102,8 +110,13 @@ def get_structured_model[T: BaseModel](
     (실측 확인됨) — 그래서 여기서 다시 한번 `with_config`로 Langfuse 콜백을
     명시적으로 붙인다. 이 경로가 실제로 채점/첨삭/루브릭/가드레일 대부분이
     쓰는 경로라 빠뜨리면 LLM 호출 대부분이 트레이싱에서 누락된다.
+
+    ``model``/``reasoning_effort``는 가드레일처럼 쉬운 분류 작업에 더 싸고 빠른 설정을
+    쓸 때 준다. 비우면 기본 모델·기본 추론 강도다.
     """
-    structured = _create_chat_model(temperature).with_structured_output(schema)
+    structured = _create_chat_model(
+        temperature, model, reasoning_effort
+    ).with_structured_output(schema)
     return cast(
         Runnable[LanguageModelInput, T],
         structured.with_config(callbacks=_callbacks()),

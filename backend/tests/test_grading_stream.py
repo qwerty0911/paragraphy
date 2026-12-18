@@ -79,7 +79,8 @@ def test_grading_graph_streams_progress_in_order(monkeypatch):
 
     events = asyncio.run(collect())
     kinds = [kind for kind, _ in events]
-    assert kinds[0] == "stage" and events[0][1] == "input_checked"
+    # 입력 가드레일은 채점과 병렬로 돌아서 순서는 정해져 있지 않다.
+    assert ("stage", "input_checked") in events
     assert "grammar" in kinds
     replicas = [payload for kind, payload in events if kind == "replica"]
     assert replicas == [(1, 3), (2, 3), (3, 3)]

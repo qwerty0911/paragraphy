@@ -87,8 +87,8 @@ class AnalysisAgent(AnalysisAgentProtocol):
         ):
             result_raw = await grading_app.ainvoke(GradingState(request=input))
         result = GradingState.model_validate(result_raw)
-        if result.error:
-            raise ValueError(result.error)
+        if result.error or result.input_error:
+            raise ValueError(result.error or result.input_error)
         return _to_backend_analysis_result(
             AnalysisOutput(
                 grammar_result=result.grammar_result,
@@ -140,8 +140,8 @@ async def stream_grading(input: AnalysisRequest) -> AsyncIterator[GradingEvent]:
             if mode == "updates":
                 for node, update in cast(dict[str, dict | None], payload).items():
                     update = update or {}
-                    if update.get("error"):
-                        continue  # 실패는 마지막 state에서 한 번에 처리한다
+                    if update.get("error") or update.get("input_error"):
+                        continue  # 실패·차단은 마지막 state에서 한 번에 처리한다
                     if node == "grammar_agent" and update.get("grammar_result"):
                         yield "grammar", update["grammar_result"]
                     if node in _GRADING_STAGES:
@@ -155,8 +155,8 @@ async def stream_grading(input: AnalysisRequest) -> AsyncIterator[GradingEvent]:
 
     if final is None:
         raise ValueError("채점 결과가 비어 있습니다.")
-    if final.error:
-        raise ValueError(final.error)
+    if final.error or final.input_error:
+        raise ValueError(final.error or final.input_error)
     yield (
         "result",
         _to_backend_analysis_result(

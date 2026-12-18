@@ -9,6 +9,7 @@
 접속하면 놓친 이벤트부터 받는다.
 """
 
+import asyncio
 from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -16,10 +17,8 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Header, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlmodel import Session
 
-from backend.depends import UserAnswerDBDep, UserUUIDDep
-from backend.orm.session import db_engine
+from backend.depends import RequestDBDep, UserAnswerDBDep, UserUUIDDep
 from backend.routers.sessions import ValidSessionDep
 from backend.services import ai_usage
 from backend.services.grading import sse
@@ -53,15 +52,27 @@ async def enqueue_grading(
     user_id: UserUUIDDep,
     session: ValidSessionDep,
     user_answer_db: UserAnswerDBDep,
+    request_db: RequestDBDep,
 ) -> JobAccepted:
-    answer = user_answer_db.get(answer_id)
-    if not answer or answer.session_id != session.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Answer not found.")
+    # DB 호출은 스레드에서 한다. async 엔드포인트에서 바로 부르면 커넥션 풀이 바닥났을 때
+    # 이벤트 루프 전체가 멈추고, 커넥션을 돌려줄 다른 요청도 진행하지 못한다.
+    def check_answer_and_open_usage_row() -> UUID:
+        try:
+            answer = user_answer_db.get(answer_id)
+            if not answer or answer.session_id != session.id:
+                raise HTTPException(
+                    status.HTTP_404_NOT_FOUND, detail="Answer not found."
+                )
+            # 한도 확인 + queued 행. 대기 중인 작업도 한도에 잡힌다. 요청 세션을 그대로
+            # 쓴다(새 세션을 열면 요청 하나가 커넥션 두 개를 잡는다).
+            row = ai_usage.start_request(
+                request_db, user_id, "grading", status="queued"
+            )
+            return row.id
+        finally:
+            request_db.close()  # Redis를 기다리는 동안 커넥션을 붙잡지 않는다
 
-    # 한도 확인 + queued 행. 대기 중인 작업도 한도에 잡힌다.
-    with Session(db_engine) as db:
-        usage_request = ai_usage.start_request(db, user_id, "grading", status="queued")
-        usage_request_id = usage_request.id
+    usage_request_id = await asyncio.to_thread(check_answer_and_open_usage_row)
 
     queue = get_queue()
     job = GradingJob(
@@ -82,7 +93,7 @@ async def enqueue_grading(
         await queue.publish(job.job_id, "progress", {"stage": "queued"})
         await queue.enqueue(job)
     except Exception as exc:
-        ai_usage.cancel_request(usage_request_id)
+        await asyncio.to_thread(ai_usage.cancel_request, usage_request_id)
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="채점 대기열에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.",
@@ -118,9 +129,11 @@ async def get_grading_job(job_id: str, user_id: UserUUIDDep) -> JobStatus:
 async def grading_job_events(
     job_id: str,
     user_id: UserUUIDDep,
+    request_db: RequestDBDep,
     last_event_id: Annotated[str | None, Header()] = None,
 ) -> StreamingResponse:
     """진행 이벤트를 SSE로 흘린다. 이벤트마다 ``id:``가 붙어 재접속 시 이어 받는다."""
+    await asyncio.to_thread(request_db.close)  # 인증에 쓴 커넥션을 붙잡지 않는다
     await _owned_state(job_id, user_id)
     queue = get_queue()
 

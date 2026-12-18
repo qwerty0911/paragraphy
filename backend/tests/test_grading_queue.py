@@ -20,7 +20,10 @@ from test_grading_stream import _auth, failing_stream, fake_stream
 from backend.orm.models import AIRequests
 from backend.orm.session import db_engine
 from backend.services import ai_usage, grading_worker
+from backend.services.grading_cache import MemoryGradingCache
 from backend.services.grading_queue import GradingJob, RedisStreamsQueue
+
+CACHE = MemoryGradingCache(ttl=60)
 
 
 def _parse_sse(text: str) -> list[tuple[str, str, dict]]:
@@ -114,6 +117,38 @@ def test_job_flow_queues_grades_and_streams(client, answer, monkeypatch):
         body["events_url"], headers={**headers, "Last-Event-ID": events[3][0]}
     )
     assert [e[1] for e in _parse_sse(resumed.text)] == names[4:]
+
+
+def test_same_answer_is_served_from_cache(client, answer, monkeypatch):
+    """같은 답안을 다시 채점하면 LLM 없이 캐시에서 바로 돌려준다."""
+    from backend.services import grading_cache
+
+    monkeypatch.setattr(grading_cache, "get_cache", lambda: CACHE)
+    monkeypatch.setattr(grading_worker, "get_cache", lambda: CACHE)
+    monkeypatch.setattr(grading_worker, "run_grading", fake_stream)
+    headers = _auth(answer["token"])
+
+    first = client.post(answer["jobs_url"], headers=headers).json()
+    first_events = _parse_sse(client.get(first["events_url"], headers=headers).text)
+    second = client.post(answer["jobs_url"], headers=headers).json()
+    second_events = _parse_sse(client.get(second["events_url"], headers=headers).text)
+
+    assert ("progress", {"stage": "cache_hit"}) not in [e[1:] for e in first_events]
+    assert [e[1] for e in second_events] == [
+        "progress",
+        "progress",
+        "progress",
+        "result",
+    ]
+    assert second_events[2][2] == {"stage": "cache_hit"}
+    assert (
+        second_events[-1][2]["criteria_scores"]
+        == first_events[-1][2]["criteria_scores"]
+    )
+    # 두 번째는 LLM 호출 0번, 토큰 0으로 기록된다.
+    rows = sorted(_requests_of(answer["user_id"]), key=lambda r: r.created_at)
+    assert [r.llm_call_count for r in rows] == [1, 0]
+    assert rows[1].status == "ok" and rows[1].input_tokens == 0
 
 
 def test_other_user_cannot_see_job(client, answer, monkeypatch):
@@ -213,6 +248,15 @@ def _queued_job(answer) -> GradingJob:
 
 async def _drain(queue, job_id: str) -> list[str]:
     return [e.event async for e in queue.events(job_id, block_ms=1_000) if e]
+
+
+def test_redis_socket_timeout_outlasts_blocking_reads(redis_url):
+    """redis-py 기본 socket_timeout(5초)이면 15초 XREAD BLOCK이 끊긴다."""
+    from backend.services.grading_queue import EVENTS_BLOCK_MS
+
+    queue = RedisStreamsQueue(redis_url)
+    timeout = queue.redis.connection_pool.connection_kwargs["socket_timeout"]
+    assert timeout > EVENTS_BLOCK_MS / 1000
 
 
 def test_redis_worker_processes_and_acks(redis_url, answer, monkeypatch):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -101,6 +102,15 @@ def _normalise_result(
     return scores, total_score, result.overall_comment
 
 
+def _prompt_cache_key(state: GradingState) -> str:
+    problem = state.request.problem
+    rubric = _format_rubric(state.rubric_items)
+    digest = hashlib.sha256(
+        f"{problem.content}\n{problem.model_answer}\n{rubric}".encode()
+    ).hexdigest()
+    return f"grading-{digest[:24]}"
+
+
 @observe(name="grading:supervisor", as_type="span")
 def supervisor_node(state: GradingState) -> dict[str, object]:
     rubric_items = _normalise_rubrics(state.request.problem.rubrics)
@@ -119,12 +129,14 @@ def _route_after_supervisor(state: GradingState) -> str:
 def guardrail_input_node(state: GradingState) -> dict[str, object]:
     result = guardrails.check_input_safety(state.request.user_answer)
     if result.flagged:
-        return {"error": f"입력 검증에서 차단됨 ({result.category}): {result.reason}"}
+        return {
+            "input_error": f"입력 검증에서 차단됨 ({result.category}): {result.reason}"
+        }
     return {}
 
 
 def _route_after_guardrail_input(state: GradingState) -> str:
-    return END if state.error else "grading_start"
+    return END if state.input_error else "grading_start"
 
 
 def grading_start_node(state: GradingState) -> dict[str, object]:
@@ -194,10 +206,19 @@ async def grading_agent_node(state: GradingState) -> dict[str, object]:
             temperature=settings.ai_cloud_grading_temperature,
         )
 
+        # 프롬프트는 [지시문 + 문제 + 모범답안 + 채점 기준]이 앞에, 학생 답안이 뒤에 온다.
+        # 앞부분은 같은 문제라면 누가 채점하든 같아서 공급자 프롬프트 캐시(접두사 일치)에
+        # 걸린다. 캐시 키를 문제별로 주면 같은 캐시 서버로 모여 적중률이 오른다.
+        invoke_kwargs: dict[str, str] = {}
+        if settings.ai_cloud_prompt_cache_key:
+            invoke_kwargs["prompt_cache_key"] = _prompt_cache_key(state)
+
         async def invoke(
             prompt: str,
         ) -> _GradingRun:
-            result = await model.ainvoke([HumanMessage(content=prompt)])
+            result = await model.ainvoke(
+                [HumanMessage(content=prompt)], **invoke_kwargs
+            )
             try:
                 scores, total_score, overall_comment = _normalise_result(
                     result, state.rubric_items
@@ -216,8 +237,13 @@ async def grading_agent_node(state: GradingState) -> dict[str, object]:
         total = settings.ai_cloud_grading_replicas
         finished = 0
 
+        stagger = settings.ai_grading_replica_stagger_ms / 1000
+
         async def run_replica(replica_number: int) -> _GradingRun:
             nonlocal finished
+            if stagger and replica_number > 1:
+                # 첫 복제본이 프롬프트를 읽어 캐시에 올린 뒤에 보내 캐시를 맞힌다.
+                await asyncio.sleep(stagger)
             run = await ainvoke_with_retry(
                 invoke,
                 base_prompt,
@@ -254,13 +280,32 @@ async def grading_agent_node(state: GradingState) -> dict[str, object]:
 
 @observe(name="grading:guardrail_output", as_type="span")
 def guardrail_output_node(state: GradingState) -> dict[str, object]:
+    if state.input_error:
+        # 병렬 모드: 채점은 이미 끝났지만 입력이 차단됐으므로 결과를 버린다.
+        return {"error": state.input_error}
     if state.error:
         return {}
     result = guardrails.check_direct_writing(state.criteria_scores)
     return {"policy_warning": result.reason if result.flagged else None}
 
 
-def build_grading_graph():
+def build_grading_graph(*, parallel_guardrail: bool | None = None):
+    """채점 그래프.
+
+    순차(``parallel_guardrail=False``)::
+
+        supervisor → guardrail_input → (grammar_agent ∥ grading_agent) → guardrail_output
+
+    병렬(기본)::
+
+        supervisor → (guardrail_input ∥ grammar_agent ∥ grading_agent) → guardrail_output
+
+    병렬이면 입력 가드레일 LLM 호출 한 번(약 1~2초)이 채점 앞에서 빠진다. 입력이 차단되면
+    채점 결과는 출력 단계에서 버린다. 차단은 드물어서, 그때 낭비되는 채점 비용보다 모든
+    요청에서 줄어드는 지연이 크다. 차단된 답안의 채점 결과는 사용자에게 나가지 않는다.
+    """
+    if parallel_guardrail is None:
+        parallel_guardrail = settings.ai_grading_parallel_guardrail
     graph = StateGraph(GradingState)
     graph.add_node("supervisor", supervisor_node)
     graph.add_node("guardrail_input", guardrail_input_node)
@@ -269,23 +314,39 @@ def build_grading_graph():
     graph.add_node("grading_agent", grading_agent_node)
     graph.add_node("guardrail_output", guardrail_output_node)
     graph.add_edge(START, "supervisor")
-    graph.add_conditional_edges(
-        "supervisor",
-        _route_after_supervisor,
-        {"guardrail_input": "guardrail_input", END: END},
-    )
-    graph.add_conditional_edges(
-        "guardrail_input",
-        _route_after_guardrail_input,
-        {"grading_start": "grading_start", END: END},
-    )
-    # 문법 검사와 채점은 서로의 결과에 의존하지 않으므로 병렬 실행한다.
-    # 두 노드가 모두 끝난 뒤에만 최종 출력 가드레일을 실행한다.
-    graph.add_edge("grading_start", "grammar_agent")
-    graph.add_edge("grading_start", "grading_agent")
-    graph.add_edge(["grammar_agent", "grading_agent"], "guardrail_output")
+    if parallel_guardrail:
+        graph.add_conditional_edges(
+            "supervisor",
+            _route_after_supervisor_parallel,
+            {"grading_start": "grading_start", END: END},
+        )
+        for node in ("guardrail_input", "grammar_agent", "grading_agent"):
+            graph.add_edge("grading_start", node)
+        graph.add_edge(
+            ["guardrail_input", "grammar_agent", "grading_agent"], "guardrail_output"
+        )
+    else:
+        graph.add_conditional_edges(
+            "supervisor",
+            _route_after_supervisor,
+            {"guardrail_input": "guardrail_input", END: END},
+        )
+        graph.add_conditional_edges(
+            "guardrail_input",
+            _route_after_guardrail_input,
+            {"grading_start": "grading_start", END: END},
+        )
+        # 문법 검사와 채점은 서로의 결과에 의존하지 않으므로 병렬 실행한다.
+        # 두 노드가 모두 끝난 뒤에만 최종 출력 가드레일을 실행한다.
+        graph.add_edge("grading_start", "grammar_agent")
+        graph.add_edge("grading_start", "grading_agent")
+        graph.add_edge(["grammar_agent", "grading_agent"], "guardrail_output")
     graph.add_edge("guardrail_output", END)
     return graph.compile()
+
+
+def _route_after_supervisor_parallel(state: GradingState) -> str:
+    return END if state.error else "grading_start"
 
 
 grade_app = build_grading_graph()

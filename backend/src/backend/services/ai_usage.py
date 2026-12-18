@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -236,6 +237,55 @@ def _seconds_until_midnight() -> int:
     )
 
 
+# 아래 미터링 코드는 async 경로(SSE, 워커, WebSocket)에서 불린다. DB 호출은 동기라서
+# 이벤트 루프에서 바로 부르면, 커넥션 풀이 바닥났을 때 루프 전체가 멈추고 커넥션을 돌려줄
+# 다른 요청도 진행하지 못해 교착된다(부하 테스트에서 확인). 그래서 DB 작업은 스레드로 보내고,
+# LLM을 기다리는 동안에는 커넥션을 붙잡지 않는다.
+
+
+def _open_request(user_id: UUID, feature: str, *, enforce_quota: bool) -> AIRequests:
+    with Session(db_engine) as session:
+        # 읽어 둔 값은 세션을 닫은 뒤에도(detached) 그대로 쓸 수 있다.
+        return start_request(session, user_id, feature, enforce_quota=enforce_quota)
+
+
+def _claim_request(request_id: UUID) -> AIRequests:
+    with Session(db_engine) as session:
+        request = session.get(AIRequests, request_id)
+        if request is None:
+            raise LookupError(f"ai_requests 행이 없습니다: {request_id}")
+        request.status = "running"
+        session.add(request)
+        session.commit()
+        session.refresh(request)
+        return request
+
+
+def _close_request(
+    request: AIRequests,
+    calls: list[LLMCallUsage],
+    *,
+    latency_ms: int,
+    error: BaseException | None,
+    keep_empty: bool,
+) -> None:
+    with Session(db_engine) as session:
+        if not calls and (error is not None or not keep_empty):
+            # 404처럼 LLM을 부르기 전에 끝난 실패는 비용이 없으므로 한도에서 빼 준다.
+            row = session.get(AIRequests, request.id)
+            if row is not None:
+                session.delete(row)
+                session.commit()
+            return
+        finish_request(
+            session,
+            session.merge(request),
+            calls,
+            latency_ms=latency_ms,
+            error=error,
+        )
+
+
 @asynccontextmanager
 async def track_ai_request(
     user_id: UUID,
@@ -249,10 +299,11 @@ async def track_ai_request(
     - ``enforce_quota=False``: 스케줄러처럼 사용자가 직접 부르지 않은 작업.
     - ``keep_empty=False``: LLM을 한 번도 부르지 않았으면 기록을 남기지 않는다.
     """
-    with Session(db_engine) as session:
-        request = start_request(session, user_id, feature, enforce_quota=enforce_quota)
-        async with _meter(session, request, keep_empty=keep_empty):
-            yield request
+    request = await asyncio.to_thread(
+        _open_request, user_id, feature, enforce_quota=enforce_quota
+    )
+    async with _meter(request, keep_empty=keep_empty):
+        yield request
 
 
 @asynccontextmanager
@@ -261,22 +312,13 @@ async def track_existing_request(request_id: UUID) -> AsyncIterator[AIRequests]:
 
     워커가 죽었다가 다시 처리하면 같은 행을 덮어쓴다(마지막 시도 기준).
     """
-    with Session(db_engine) as session:
-        request = session.get(AIRequests, request_id)
-        if request is None:
-            raise LookupError(f"ai_requests 행이 없습니다: {request_id}")
-        request.status = "running"
-        session.add(request)
-        session.commit()
-        session.refresh(request)
-        async with _meter(session, request, keep_empty=True):
-            yield request
+    request = await asyncio.to_thread(_claim_request, request_id)
+    async with _meter(request, keep_empty=True):
+        yield request
 
 
 @asynccontextmanager
-async def _meter(
-    session: Session, request: AIRequests, *, keep_empty: bool
-) -> AsyncIterator[None]:
+async def _meter(request: AIRequests, *, keep_empty: bool) -> AsyncIterator[None]:
     started = time.perf_counter()
     error: BaseException | None = None
     with collect_usage() as collector:
@@ -287,19 +329,14 @@ async def _meter(
             raise
         finally:
             try:
-                if not collector.calls and (error is not None or not keep_empty):
-                    # 404처럼 LLM을 부르기 전에 끝난 실패는 비용이 없으므로
-                    # 한도에서 빼 준다.
-                    session.delete(request)
-                    session.commit()
-                else:
-                    finish_request(
-                        session,
-                        request,
-                        list(collector.calls),
-                        latency_ms=round((time.perf_counter() - started) * 1000),
-                        error=error,
-                    )
+                await asyncio.to_thread(
+                    _close_request,
+                    request,
+                    list(collector.calls),
+                    latency_ms=round((time.perf_counter() - started) * 1000),
+                    error=error,
+                    keep_empty=keep_empty,
+                )
             except Exception:  # 미터링 실패가 응답을 망치면 안 된다
                 logger.exception("AI 사용량 기록 실패 (request=%s)", request.id)
 

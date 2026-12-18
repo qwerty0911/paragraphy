@@ -1,0 +1,47 @@
+# 부하 테스트용 compose 덧씌우기: 진짜 OpenAI 대신 가짜 LLM(loadtest/fake_llm.py)에 붙인다.
+#
+#   docker compose -f docker-compose.yml -f loadtest/docker-compose.loadtest.yml up -d --build
+#   k6 run -e MODE=queue -e VUS=30 -e BASE_URL=http://localhost:8000 loadtest/grading.js
+#   curl localhost:9100/stats            # 가짜 LLM이 받은 호출·429 수
+#
+# 끝나면 덧씌우기 없이 다시 올려 원래 설정으로 돌린다: docker compose up -d
+# (부하 테스트가 만든 게스트·채점 기록은 로컬 DB에 남는다. 지우려면 docker compose down -v)
+services:
+  fake-llm:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: development
+    working_dir: /app
+    command: ["python", "-m", "uvicorn", "loadtest.fake_llm:app", "--host", "0.0.0.0", "--port", "9100"]
+    volumes:
+      - ./loadtest:/app/loadtest
+    environment:
+      - FAKE_GRADING_S=6
+      - FAKE_GUARD_S=1
+      - FAKE_MAX_CONCURRENCY=12
+    ports:
+      - "127.0.0.1:9100:9100"
+
+  backend: &fake-ai
+    environment:
+      - PYTHONUNBUFFERED=1
+      - PROBLEM_PATH=/app/essay_problems
+      - REDIS_URL=redis://redis:6379/0
+      - AI_CLOUD_API_KEY=fake
+      - AI_CLOUD_BASE_URL=http://fake-llm:9100/v1
+      - AI_CLOUD_MODEL=gpt-5.6-luna
+      - BAREUN_API_KEY=
+      - LANGFUSE_TRACING_ENABLED=false
+      - OTEL_SDK_DISABLED=true
+      # 한도를 끈다(0 = 끔). 30명이 동시에 채점해야 하므로.
+      - GUEST_AI_DAILY_LIMIT=0
+      - GUEST_AI_DAILY_TOKEN_LIMIT=0
+    # 개발용 --reload 없이 띄워 측정값이 흔들리지 않게 한다.
+    command: ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      - fake-llm
+
+  worker:
+    <<: *fake-ai
+    command: ["python", "-m", "backend.worker"]

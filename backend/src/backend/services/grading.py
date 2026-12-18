@@ -61,3 +61,22 @@ def sse(event: str, data: object) -> str:
     else:
         payload = json.dumps(data, ensure_ascii=False, default=str)
     return f"event: {event}\ndata: {payload}\n\n"
+
+
+# ---- async 경로(SSE, 워커)용: 새 세션을 열어 스레드에서 돌린다 ----------------------
+
+
+def load_grading_request(session_id: UUID, answer_id: UUID) -> AnalysisRequest | None:
+    from backend.orm.session import db_engine
+
+    with Session(db_engine) as db:
+        return build_grading_request(db, session_id, answer_id)
+
+
+def save_grading_new_session(
+    answer_id: UUID, res: AnalysisResult
+) -> AnalysisResultPublic:
+    from backend.orm.session import db_engine
+
+    with Session(db_engine) as db:
+        return save_grading(CRUDAnalysisResult(db), answer_id, res)

@@ -16,6 +16,8 @@ os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL") or (
     f"sqlite:///{_DB_DIR / 'test.db'}"
 )
 os.environ.setdefault("PROBLEM_PATH", str(REPO_ROOT / "essay_problems"))
+# 테스트들이 같은 답안을 여러 번 채점하므로 결과 캐시는 기본으로 끈다(캐시 테스트만 켠다).
+os.environ.setdefault("GRADING_RESULT_CACHE_TTL_SECONDS", "0")
 sys.path.insert(0, str(BACKEND_DIR))
 
 

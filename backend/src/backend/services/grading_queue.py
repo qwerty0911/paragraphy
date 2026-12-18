@@ -44,6 +44,8 @@ GROUP = "graders"
 STATE_TTL_SECONDS = 24 * 3600
 # 끝난 작업의 이벤트는 재접속 여유만 두고 1시간 뒤 지운다.
 FINISHED_TTL_SECONDS = 3600
+# 이벤트를 기다리는 최대 시간. 지나면 keepalive를 보낸다(프록시 유휴 연결 끊김 방지).
+EVENTS_BLOCK_MS = 15_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +104,7 @@ class GradingQueue(Protocol):
     async def publish(self, job_id: str, event: str, data: dict[str, Any]) -> str: ...
 
     def events(
-        self, job_id: str, after: str | None = None, *, block_ms: int = 15_000
+        self, job_id: str, after: str | None = None, *, block_ms: int = EVENTS_BLOCK_MS
     ) -> AsyncIterator[JobEvent | None]: ...
 
     async def set_state(self, job_id: str, **fields: str) -> None: ...
@@ -123,7 +125,12 @@ class RedisStreamsQueue:
     def __init__(self, url: str, *, claim_idle_ms: int = 300_000) -> None:
         from redis.asyncio import Redis
 
-        self.redis = Redis.from_url(url, decode_responses=True)
+        # redis-py 8은 소켓 읽기 제한(socket_timeout)이 기본 5초라, 그보다 오래 기다리는
+        # XREAD BLOCK(이벤트 15초)이 TimeoutError로 끊긴다(부하 테스트에서 확인).
+        # 가장 긴 BLOCK보다 넉넉하게 둔다.
+        self.redis = Redis.from_url(
+            url, decode_responses=True, socket_timeout=EVENTS_BLOCK_MS / 1000 + 15
+        )
         self.jobs_key = f"{PREFIX}:jobs"
         self.dead_key = f"{PREFIX}:dead"
         # 워커가 죽어 ack하지 못한 작업을 이 시간(ms)이 지나면 다른 워커가 가져간다.
@@ -196,7 +203,7 @@ class RedisStreamsQueue:
         return entry_id
 
     async def events(
-        self, job_id: str, after: str | None = None, *, block_ms: int = 15_000
+        self, job_id: str, after: str | None = None, *, block_ms: int = EVENTS_BLOCK_MS
     ) -> AsyncIterator[JobEvent | None]:
         """이벤트를 처음(또는 ``after`` 다음)부터 읽는다. 대기 시간이 지나면 None(keepalive)."""
         key = self._events_key(job_id)
@@ -271,7 +278,7 @@ class MemoryQueue:
         return entry.id
 
     async def events(
-        self, job_id: str, after: str | None = None, *, block_ms: int = 15_000
+        self, job_id: str, after: str | None = None, *, block_ms: int = EVENTS_BLOCK_MS
     ) -> AsyncIterator[JobEvent | None]:
         index = 0
         if after:
