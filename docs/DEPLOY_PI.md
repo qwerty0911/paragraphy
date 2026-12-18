@@ -335,7 +335,8 @@ sudo ./svc.sh status            # active (running) 이면 성공
 | `main` push, CI 실패 | 배포 안 함 |
 | 배포 중 또 push | 앞 배포가 끝날 때까지 기다렸다가 이어서 (`concurrency`) |
 | 파이에서 추적 파일을 직접 고쳐 둠 | 덮어쓰지 않고 실패. 파이에서 `git status` 로 정리 |
-| 빌드·헬스체크 실패 | backend 로그를 남기고 이전 커밋으로 `reset --hard` 후 다시 띄움 |
+| 빌드·헬스체크 실패 | backend 로그를 남기고 이전 커밋으로 `reset --hard` 후 다시 띄움. 태그는 만들지 않음 |
+| 배포 성공 | 다음 버전 태그 + GitHub Release 자동 생성 ([RELEASE.md](RELEASE.md)) |
 
 - **작업이 "Waiting for a runner" 에서 멈춤** → runner 가 꺼졌거나 라벨 `pi` 가 없다. `sudo ./svc.sh status`, Runners 화면의 라벨 확인.
 - **`permission denied ... docker.sock`** → runner 사용자가 docker 그룹이 아니다 (8-3 확인 줄).

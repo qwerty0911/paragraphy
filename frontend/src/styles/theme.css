@@ -263,6 +263,27 @@ summary,
   min-height: 40px;
   font-size: 14px;
 }
+.build-version {
+  padding: 0 8px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-user + .build-version {
+  margin-top: -8px;
+}
+.sidebar-menu + .build-version {
+  margin-top: auto;
+}
+.build-version a {
+  color: inherit;
+  text-decoration: none;
+}
+.build-version a:hover,
+.build-version a:focus-visible {
+  color: var(--color-text-sub);
+  text-decoration: underline;
+}
 .main-content {
   padding: 32px 40px 48px;
 }

@@ -47,5 +47,10 @@ ENV PROBLEM_PATH=/app/essay_problems
 RUN mkdir -p /app/agent/chroma_data
 WORKDIR /app/backend
 EXPOSE 8000
+# 배포 정보 (CD가 build arg로 넣는다. GET /version 으로 확인). 값이 바뀌어도 이 아래만 다시 만든다.
+ARG APP_VERSION=""
+ARG GIT_COMMIT=""
+ARG BUILD_TIME=""
+ENV APP_VERSION=$APP_VERSION GIT_COMMIT=$GIT_COMMIT BUILD_TIME=$BUILD_TIME
 # The lifespan scheduler must run in only one process to avoid duplicate weekly emails.
 CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

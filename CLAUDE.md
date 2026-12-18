@@ -15,7 +15,7 @@ uv 워크스페이스(Python 3.14) + Vite/React 프론트엔드.
 | `shared/` | backend ↔ agent 공용 입출력 계약 (`shared.schema`, `shared.protocol`) |
 | `frontend/` | Vite + React (react-router, recharts). API 호출은 `src/api/client.js`, 테마는 `src/styles/theme.css` |
 | `essay_problems/` | 기본 논술 문제·채점기준 원본 (서버 시작 시 DB로 시드) |
-| `docs/` | `DATABASE.md`, `OAUTH.md`, `DEMO.md`, `DEPLOY_PI.md`(라즈베리파이 배포, `docker-compose.prod.yml`) |
+| `docs/` | `DATABASE.md`, `OAUTH.md`, `DEMO.md`, `DEPLOY_PI.md`(라즈베리파이 배포, `docker-compose.prod.yml`), `RELEASE.md`(자동 버전 태그·사이드바 버전 표시) |
 
 ## 실행
 
@@ -60,6 +60,7 @@ cd frontend && npm ci && npm run build
 
 ## Git 규칙
 
+- 버전은 손으로 올리지 않는다. `main` 배포가 성공하면 CD가 `vX.Y.Z` 태그·Release를 만든다 (`docs/RELEASE.md`).
 - 작업은 **`dev` 브랜치**에서 한다. 편집 전에 `git branch --show-current`로 확인. 사용자가 확인한 뒤 `main`에 병합한다.
 - 커밋 메시지: Conventional Commits 형식 + 한국어 설명. 예) `feat(ui): 모바일 사이드바 메뉴 토글 추가`, `fix(email): 465(SSL) 포트 지원`
   - 타입: feat, fix, refactor, chore, docs, test / 스코프 예: auth, db, ui, report, email, agent
