@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from langchain_core.messages import HumanMessage
 
+from agent.config import settings
 from agent.model import get_structured_model
 from agent.retry import call_with_retry
 from agent.schemas.grading import CriterionScore
@@ -18,6 +19,15 @@ class GuardrailResult:
     flagged: bool
     category: str
     reason: str
+
+
+def _guardrail_model[T](schema: type[T]):
+    # 가드레일은 예/아니오 분류라 채점보다 싼 모델·낮은 추론 강도로 충분하다.
+    return get_structured_model(
+        schema,
+        model=settings.ai_cloud_guardrail_model,
+        reasoning_effort=settings.ai_cloud_guardrail_reasoning_effort,
+    )
 
 
 def _safe_default(reason: str) -> GuardrailResult:
@@ -42,7 +52,7 @@ def check_input_safety(text: str) -> GuardrailResult:
 {text[:4000]}"""
 
     try:
-        model = get_structured_model(InputSafetyResult)
+        model = _guardrail_model(InputSafetyResult)
         result = call_with_retry(
             lambda: model.invoke([HumanMessage(content=prompt)]),
             operation_name="Input safety guardrail",
@@ -77,7 +87,7 @@ def check_direct_writing(
 {chr(10).join(improvements)[:4000]}"""
 
     try:
-        model = get_structured_model(DirectWritingResult)
+        model = _guardrail_model(DirectWritingResult)
         result = call_with_retry(
             lambda: model.invoke([HumanMessage(content=prompt)]),
             operation_name="Direct writing guardrail",

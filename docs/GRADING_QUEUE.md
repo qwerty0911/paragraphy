@@ -78,7 +78,8 @@ sequenceDiagram
 
 남의 작업은 404로 존재 여부도 알리지 않는다. 이벤트 종류는 SSE 때와 같고(`progress`, `grammar`,
 `result`, `error`) `progress`의 `stage`에 `queued`(대기열에 들어감)와
-`started`(`{attempt, waited_ms}`, 워커가 꺼냄)가 더해졌다.
+`started`(`{attempt, waited_ms}`, 워커가 꺼냄), `cache_hit`(같은 답안의 이전 결과를 씀,
+[LATENCY_COST.md](LATENCY_COST.md))가 더해졌다.
 
 기존 `GET .../grading/stream`(PR 19의 동기 SSE)은 호환용으로 남아 있다. 프론트엔드는 이제 작업 API를 쓴다.
 

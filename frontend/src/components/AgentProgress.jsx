@@ -10,13 +10,25 @@ function formatElapsed(seconds) {
 }
 
 // 채점 작업 이벤트를 진행 상태로 모은다. 서버 이벤트 순서:
-// queued(대기열) → started(워커가 꺼냄) → input_checked → (grammar, grammar_done) → grading n/N … → grading_done → output_checked
+// queued(대기열) → started(워커가 꺼냄) → [input_checked ∥ (grammar, grammar_done) ∥ grading n/N … → grading_done]
+// → output_checked. 대괄호 안은 동시에 돌아서 순서가 정해져 있지 않다.
 export function applyGradingEvent(state = {}, event) {
   switch (event.stage) {
     case 'queued':
       return { ...state, queued: true };
     case 'started':
       return { ...state, queued: false };
+    case 'cache_hit':
+      // 같은 답안의 이전 채점 결과를 그대로 쓴다(LLM 호출 없음).
+      return {
+        ...state,
+        queued: false,
+        cached: true,
+        inputChecked: true,
+        grammarDone: true,
+        gradingDone: true,
+        outputChecked: true,
+      };
     case 'input_checked':
       return { ...state, queued: false, inputChecked: true };
     case 'grammar':
@@ -51,19 +63,15 @@ function gradingSteps(grading) {
     { key: 'grading', label: `채점${replicas}`, done: grading.gradingDone },
     { key: 'review', label: '결과 검토', done: grading.outputChecked },
   ];
-  // 입력 검사가 끝나면 맞춤법과 채점은 동시에 돈다.
+  // 입력 검사·맞춤법·채점은 동시에 돌고, 결과 검토는 채점이 끝난 뒤에 돈다.
   const active = (step) =>
-    !step.done &&
-    !grading.queued &&
-    (step.key === 'input' ||
-      ((step.key === 'grammar' || step.key === 'grading') && grading.inputChecked) ||
-      (step.key === 'review' && grading.gradingDone));
+    !step.done && !grading.queued && (step.key !== 'review' || grading.gradingDone);
   return steps.map((step) => ({ ...step, active: active(step) }));
 }
 
 function gradingFraction(grading) {
   let value = grading.queued ? 0.02 : 0.05;
-  if (grading.inputChecked) value = 0.2;
+  if (grading.inputChecked) value += 0.1;
   if (grading.replicasTotal) value += 0.6 * ((grading.replicasDone ?? 0) / grading.replicasTotal);
   if (grading.grammarDone) value += 0.05;
   if (grading.gradingDone) value = Math.max(value, 0.85);

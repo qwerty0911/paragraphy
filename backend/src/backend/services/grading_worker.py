@@ -28,6 +28,7 @@ from shared.schema.analysis import AnalysisRequest, AnalysisResult
 
 from backend.services import ai_usage
 from backend.services.grading import load_grading_request, save_grading_new_session
+from backend.services.grading_cache import cache_key, get_cache
 from backend.services.grading_queue import Delivery, GradingQueue
 
 logger = logging.getLogger(__name__)
@@ -73,23 +74,22 @@ async def process(queue: GradingQueue, delivery: Delivery) -> None:
             )
             if grading_request is None:
                 raise LookupError("답안을 찾을 수 없어요. 삭제됐을 수 있어요.")
-            result: AnalysisResult | None = None
-            async for kind, payload in run_grading(grading_request):
-                if kind == "stage":
-                    await queue.publish(job.job_id, "progress", {"stage": payload})
-                elif kind == "replica":
-                    done, total = payload
-                    await queue.publish(
-                        job.job_id,
-                        "progress",
-                        {"stage": "grading", "done": done, "total": total},
-                    )
-                elif kind == "grammar":
-                    await queue.publish(
-                        job.job_id, "grammar", payload.model_dump(mode="json")
-                    )
-                elif kind == "result":
-                    result = payload
+            cache = get_cache()
+            key = cache_key(grading_request)
+            try:
+                result: AnalysisResult | None = await cache.get(key)
+            except Exception:  # 캐시 장애가 채점을 막으면 안 된다
+                logger.exception("채점 캐시 조회 실패")
+                result = None
+            if result is not None:
+                await queue.publish(job.job_id, "progress", {"stage": "cache_hit"})
+            else:
+                result = await _grade(queue, job.job_id, grading_request)
+                if result is not None:
+                    try:
+                        await cache.set(key, result)
+                    except Exception:
+                        logger.exception("채점 캐시 저장 실패")
             if result is None:
                 raise ValueError("채점 결과가 비어 있습니다.")
             saved = await asyncio.to_thread(
@@ -104,6 +104,26 @@ async def process(queue: GradingQueue, delivery: Delivery) -> None:
         await queue.set_state(job.job_id, status="failed", error=detail[:500])
         await queue.publish(job.job_id, "error", {"status": 500, "detail": detail})
     await queue.ack(delivery)
+
+
+async def _grade(
+    queue: GradingQueue, job_id: str, grading_request: AnalysisRequest
+) -> AnalysisResult | None:
+    """채점 그래프를 돌리며 진행 이벤트를 낸다."""
+    result: AnalysisResult | None = None
+    async for kind, payload in run_grading(grading_request):
+        if kind == "stage":
+            await queue.publish(job_id, "progress", {"stage": payload})
+        elif kind == "replica":
+            done, total = payload
+            await queue.publish(
+                job_id, "progress", {"stage": "grading", "done": done, "total": total}
+            )
+        elif kind == "grammar":
+            await queue.publish(job_id, "grammar", payload.model_dump(mode="json"))
+        elif kind == "result":
+            result = payload
+    return result
 
 
 async def run_worker(

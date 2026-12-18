@@ -31,6 +31,24 @@ class AgentSettings:
     langfuse_public_key: str | None
     langfuse_secret_key: str | None
     langfuse_base_url: str | None
+    # 입력 가드레일을 맞춤법·채점과 동시에 돌린다(기본 true). 차단되면 채점 결과는 버린다.
+    ai_grading_parallel_guardrail: bool = True
+    # 가드레일(분류 작업)에만 쓸 더 싼 모델·추론 강도. 비우면 기본 모델·기본값.
+    ai_cloud_guardrail_model: str | None = None
+    ai_cloud_guardrail_reasoning_effort: str | None = None
+    # 채점 복제본을 이만큼(ms) 간격을 두고 보낸다. 첫 복제본이 프롬프트를 읽는 동안
+    # 나머지를 기다리게 해서 공급자 프롬프트 캐시를 맞힌다. 0이면 동시에 보낸다.
+    ai_grading_replica_stagger_ms: int = 0
+    # OpenAI prompt_cache_key를 보낼지. 같은 문제의 채점을 같은 캐시 서버로 보내 적중률을
+    # 높인다. 모르는 파라미터를 거부하는 게이트웨이가 있어서 기본은 api.openai.com일 때만.
+    ai_cloud_prompt_cache_key: bool = False
+
+
+def _flag(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() not in {"0", "false", "no", "off"}
 
 
 def _supports_custom_temperature(model_name: str) -> bool:
@@ -116,4 +134,24 @@ settings = AgentSettings(
     langfuse_public_key=os.getenv("LANGFUSE_PUBLIC_KEY"),
     langfuse_secret_key=os.getenv("LANGFUSE_SECRET_KEY"),
     langfuse_base_url=os.getenv("LANGFUSE_BASE_URL") or os.getenv("LANGFUSE_HOST"),
+    ai_grading_parallel_guardrail=_flag("AI_GRADING_PARALLEL_GUARDRAIL", True),
+    ai_cloud_guardrail_model=(os.getenv("AI_CLOUD_GUARDRAIL_MODEL") or "").strip()
+    or None,
+    ai_cloud_guardrail_reasoning_effort=(
+        os.getenv("AI_CLOUD_GUARDRAIL_REASONING_EFFORT") or ""
+    ).strip()
+    or None,
+    ai_cloud_prompt_cache_key=_flag(
+        "AI_CLOUD_PROMPT_CACHE_KEY",
+        "api.openai.com"
+        in (
+            os.getenv("AI_CLOUD_BASE_URL")
+            or os.getenv("OPENAI_BASE_URL")
+            or os.getenv("BASE_URL")
+            or ""
+        ),
+    ),
+    ai_grading_replica_stagger_ms=int(
+        os.getenv("AI_GRADING_REPLICA_STAGGER_MS", "0").strip() or 0
+    ),
 )
