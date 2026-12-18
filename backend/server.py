@@ -12,6 +12,7 @@ from sqlmodel import Session
 from backend.misc.db_loader import load_problem
 from backend.orm.session import create_db_and_table, db_engine
 from backend.routers import (
+    admin,
     auth,
     grading_jobs,
     problems,
@@ -85,6 +86,7 @@ app.include_router(grading_jobs.router)
 app.include_router(results.router)
 app.include_router(skill_reports.router)
 app.include_router(usage.router)
+app.include_router(admin.router)
 app.include_router(webhook_listner.router)
 
 

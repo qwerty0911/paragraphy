@@ -334,3 +334,30 @@ def test_redis_dead_letters_after_max_attempts(redis_url, answer, monkeypatch):
     assert len(dead) == 1 and dead[0][1]["job_id"] == job.job_id
     assert pending["pending"] == 0
     assert _requests_of(answer["user_id"]) == []  # 한도 환불
+
+
+def test_redis_stats_reports_waiting_in_flight_and_dead(redis_url, answer):
+    """관리자 화면용: 대기(lag) / 처리 중(pending) / dead letter 수."""
+
+    async def scenario():
+        queue = RedisStreamsQueue(redis_url)
+        await queue.redis.flushdb()
+        queue._group_ready = False
+        empty = await queue.stats()
+        jobs = [_queued_job(answer) for _ in range(3)]
+        for job in jobs:
+            await queue.enqueue(job)
+        taken = await queue.next_delivery("worker-a", block_ms=1_000)
+        dead = await queue.next_delivery("worker-a", block_ms=1_000)
+        await queue.dead_letter(dead, "boom")
+        stats = await queue.stats()
+        await queue.close()
+        return empty, taken, stats
+
+    empty, taken, stats = asyncio.run(scenario())
+    assert (empty.waiting, empty.in_flight, empty.dead) == (0, 0, 0)
+    assert taken is not None
+    assert stats.waiting == 1  # 아직 아무도 안 가져감
+    assert stats.in_flight == 1  # worker-a가 가져가고 ack 전
+    assert stats.dead == 1 and stats.recent_dead[0]["reason"] == "boom"
+    assert [c["name"] for c in stats.consumers] == ["worker-a"]

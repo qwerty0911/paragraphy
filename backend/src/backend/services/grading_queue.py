@@ -88,6 +88,20 @@ class JobEvent:
     data: dict[str, Any]
 
 
+@dataclass(frozen=True, slots=True)
+class QueueStats:
+    """관리자 화면용 큐 상태 스냅샷."""
+
+    backend: str
+    # 아직 어떤 워커도 가져가지 않은 작업 수. 알 수 없으면 None(Redis 6 등).
+    waiting: int | None
+    # 워커가 가져갔지만 아직 ack하지 않은 작업(처리 중 또는 워커가 죽어 회수 대기).
+    in_flight: int
+    dead: int
+    consumers: list[dict[str, Any]] = field(default_factory=list)
+    recent_dead: list[dict[str, str]] = field(default_factory=list)
+
+
 class GradingQueue(Protocol):
     """채점 큐가 지켜야 할 계약. 구현체: Redis Streams, 메모리 (카프카도 가능)."""
 
@@ -112,6 +126,8 @@ class GradingQueue(Protocol):
     async def get_state(self, job_id: str) -> dict[str, str] | None: ...
 
     async def incr_attempts(self, job_id: str) -> int: ...
+
+    async def stats(self, *, recent_dead: int = 5) -> QueueStats: ...
 
     async def close(self) -> None: ...
 
@@ -232,6 +248,38 @@ class RedisStreamsQueue:
     async def incr_attempts(self, job_id: str) -> int:
         return int(await self.redis.hincrby(self._job_key(job_id), "attempts", 1))
 
+    async def stats(self, *, recent_dead: int = 5) -> QueueStats:
+        await self._ensure_group()
+        groups = await self.redis.xinfo_groups(self.jobs_key)
+        group = next((g for g in groups if g.get("name") == GROUP), {})
+        consumers = await self.redis.xinfo_consumers(self.jobs_key, GROUP)
+        dead = await self.redis.xlen(self.dead_key)
+        dead_entries = await self.redis.xrevrange(self.dead_key, count=recent_dead)
+        lag = group.get("lag")  # Redis 7+. 6.x에는 없다.
+        return QueueStats(
+            backend=self.name,
+            waiting=int(lag) if lag is not None else None,
+            in_flight=int(group.get("pending") or 0),
+            dead=int(dead),
+            consumers=[
+                {
+                    "name": c.get("name"),
+                    "pending": int(c.get("pending") or 0),
+                    "idle_ms": int(c.get("idle") or 0),
+                }
+                for c in consumers
+            ],
+            recent_dead=[
+                {
+                    "id": entry_id,
+                    "job_id": fields.get("job_id", ""),
+                    "user_id": fields.get("user_id", ""),
+                    "reason": fields.get("reason", ""),
+                }
+                for entry_id, fields in dead_entries
+            ],
+        )
+
     async def close(self) -> None:
         await self.redis.aclose()
 
@@ -310,6 +358,20 @@ class MemoryQueue:
         state = self._state.setdefault(job_id, {})
         state["attempts"] = str(int(state.get("attempts", "0")) + 1)
         return int(state["attempts"])
+
+    async def stats(self, *, recent_dead: int = 5) -> QueueStats:
+        running = sum(1 for st in self._state.values() if st.get("status") == "running")
+        return QueueStats(
+            backend=self.name,
+            waiting=self._jobs.qsize(),
+            in_flight=running,
+            dead=len(self.dead),
+            consumers=[],
+            recent_dead=[
+                {"id": "", "job_id": job.job_id, "user_id": job.user_id, "reason": r}
+                for job, r in reversed(self.dead[-recent_dead:])
+            ],
+        )
 
     async def close(self) -> None:
         return None

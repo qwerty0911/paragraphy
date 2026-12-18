@@ -7,6 +7,7 @@ import LoginModal from './components/LoginModal';
 import Sidebar from './components/Sidebar';
 import TutorChatModal from './components/TutorChatModal';
 import useAppData from './hooks/useAppData';
+import AdminPage from './pages/AdminPage';
 import AnswerDetailPage from './pages/AnswerDetailPage';
 import AnswerListPage from './pages/AnswerListPage';
 import ComparePage from './pages/ComparePage';
@@ -36,6 +37,21 @@ function AppLayout({
   const navigate = useNavigate();
   const [isWritingNewAnswer, setIsWritingNewAnswer] = useState(false);
   const [isNavOpen, setIsNavOpen] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    if (!user || user.isGuest) {
+      setIsAdmin(false);
+      return undefined;
+    }
+    let cancelled = false;
+    api
+      .getMyProfile()
+      .then((profile) => !cancelled && setIsAdmin(!!profile?.is_admin))
+      .catch(() => !cancelled && setIsAdmin(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
   const isSessionPage = useMatch('/sessions/:sessionId');
   const historyAnswerMatch = useMatch('/history/:sessionId/answers/:answerId');
   const historyAnswer =
@@ -100,6 +116,7 @@ function AppLayout({
             isOpen={isNavOpen}
             onNavigate={() => setIsNavOpen(false)}
             user={user}
+            isAdmin={isAdmin}
             onLogout={logout}
           />
           {isNavOpen && <div className="sidebar-backdrop" onClick={() => setIsNavOpen(false)} />}
@@ -184,6 +201,7 @@ function AppLayout({
                   />
                 }
               />
+              <Route path="/admin" element={<AdminPage user={user} />} />
               <Route path="*" element={<Navigate to="/problems" replace />} />
             </Routes>
           </main>
