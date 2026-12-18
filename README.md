@@ -130,6 +130,11 @@ flowchart LR
   - 이 기록을 기준으로 사용자별 **일일 요청 수·토큰 한도**를 걸고 넘으면 `429 + Retry-After`를 돌려줍니다. 진행 중인 요청도 한도에 잡혀 연타로 한도를 넘길 수 없습니다.
   - `GET /usage/me`로 오늘 사용량과 남은 한도, 기능별 토큰·비용·지연시간을 볼 수 있습니다.
 
+### 채점 진행 상황 스트리밍 (SSE)
+
+- **문제**: 채점은 LLM을 여러 번 불러 수십 초가 걸리는데, 화면은 끝날 때까지 시간 추정 진행 바만 보여 줬습니다.
+- **해결** ([docs/GRADING_SSE.md](docs/GRADING_SSE.md)): 채점 결과는 구조화 JSON이라 토큰 대신 **그래프 진행 단계**를 SSE로 보냅니다. LangGraph `astream`의 updates·custom 모드로 노드 완료와 채점 복제본 진행(n/3)을 받고, 먼저 끝나는 맞춤법 결과는 바로 보냅니다. 한도 초과는 스트림을 열기 전에 429로, 스트림 중 실패는 `error` 이벤트로 알리고, 스트림 안의 LLM 호출도 미터링합니다.
+
 ### CI/CD와 셀프 호스팅 배포
 
 - **CI** ([ci.yml](.github/workflows/ci.yml)): PR과 `main` 푸시마다 Ruff lint/format, 백엔드 pytest, 프론트 빌드, Docker 이미지 빌드.

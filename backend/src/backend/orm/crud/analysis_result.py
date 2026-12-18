@@ -42,3 +42,7 @@ class CRUDAnalysisResult(
             .order_by(col(self.model.created_at).asc())
         )
         return list(self.session.exec(statement).all())
+
+    def get_by_answer(self, answer_id: UUID) -> AnalysisResults | None:
+        statement = select(self.model).where(col(self.model.answer_id) == answer_id)
+        return self.session.exec(statement).first()

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from langchain_core.messages import HumanMessage
 from langfuse import observe
+from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from shared.schema.rubric import Rubric
 
@@ -209,13 +210,23 @@ async def grading_agent_node(state: GradingState) -> dict[str, object]:
                 overall_comment=overall_comment,
             )
 
+        # 스트리밍 실행(stream_mode="custom")이면 복제본이 하나 끝날 때마다 진행 상황을
+        # 흘려보낸다. ainvoke로 실행하면 writer는 아무 일도 하지 않는다.
+        writer = get_stream_writer()
+        total = settings.ai_cloud_grading_replicas
+        finished = 0
+
         async def run_replica(replica_number: int) -> _GradingRun:
-            return await ainvoke_with_retry(
+            nonlocal finished
+            run = await ainvoke_with_retry(
                 invoke,
                 base_prompt,
                 operation_name=f"Grading model replica {replica_number}",
                 max_attempts=MAX_ATTEMPTS,
             )
+            finished += 1
+            writer({"type": "replica", "done": finished, "total": total})
+            return run
 
         # ainvoke + gather로 세 요청을 동시에 전송한다. 따라서 네트워크가 허용하는
         # 범위에서는 세 번의 최대 지연시간만 기다리고, 순차 호출처럼 3배를 기다리지 않는다.
