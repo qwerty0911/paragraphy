@@ -33,7 +33,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from backend.orm.models import AIRequests, LLMCalls, Users
+from backend.orm.models import AIQuotaRejections, AIRequests, LLMCalls, Users
 from backend.orm.session import db_engine
 
 logger = logging.getLogger(__name__)
@@ -141,23 +141,50 @@ def daily_usage(session: Session, user_id: UUID) -> DailyUsage:
     return DailyUsage(requests=int(requests), tokens=int(tokens), cost_usd=float(cost))
 
 
-def _quota_error(user: Users, quota: Quota, usage: DailyUsage) -> str | None:
+def _quota_error(
+    user: Users, quota: Quota, usage: DailyUsage
+) -> tuple[str, str] | None:
+    """넘은 한도의 종류(``requests``/``tokens``)와 안내 문구. 안 넘었으면 None."""
     who = "게스트는" if user.is_guest else "한 계정당"
     tail = " Google로 로그인하면 계속 이용할 수 있어요." if user.is_guest else ""
     if quota.requests > 0 and usage.requests >= quota.requests:
-        return f"{who} AI 기능을 하루 {quota.requests}회까지 사용할 수 있어요.{tail}"
+        return (
+            "requests",
+            f"{who} AI 기능을 하루 {quota.requests}회까지 사용할 수 있어요.{tail}",
+        )
     if quota.tokens > 0 and usage.tokens >= quota.tokens:
-        return f"오늘 사용할 수 있는 AI 토큰({quota.tokens:,}개)을 모두 썼어요.{tail}"
+        return (
+            "tokens",
+            f"오늘 사용할 수 있는 AI 토큰({quota.tokens:,}개)을 모두 썼어요.{tail}",
+        )
     return None
 
 
-def ensure_quota(session: Session, user_id: UUID) -> None:
+def _record_rejection(
+    session: Session, user_id: UUID, feature: str, limit_kind: str
+) -> None:
+    """429 기록(관리자 화면용). 실패해도 429 응답 자체는 그대로 나가야 한다."""
+    try:
+        session.add(
+            AIQuotaRejections(
+                user_id=user_id, feature=feature[:32], limit_kind=limit_kind
+            )
+        )
+        session.commit()
+    except Exception:
+        session.rollback()
+        logger.exception("한도 초과 기록 실패 (user=%s)", user_id)
+
+
+def ensure_quota(session: Session, user_id: UUID, feature: str = "unknown") -> None:
     """오늘 한도가 남았는지만 확인한다. 넘었으면 429(+ Retry-After)."""
     user = session.get(Users, user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
-    message = _quota_error(user, quota_for(user), daily_usage(session, user_id))
-    if message:
+    exceeded = _quota_error(user, quota_for(user), daily_usage(session, user_id))
+    if exceeded:
+        limit_kind, message = exceeded
+        _record_rejection(session, user_id, feature, limit_kind)
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=message,
@@ -179,7 +206,7 @@ def start_request(
     작업을 잔뜩 쌓아 한도를 넘기는 일을 막는다.
     """
     if enforce_quota:
-        ensure_quota(session, user_id)
+        ensure_quota(session, user_id, feature)
     elif session.get(Users, user_id) is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
     request = AIRequests(user_id=user_id, feature=feature, status=status)

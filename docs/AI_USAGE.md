@@ -43,6 +43,8 @@ flowchart LR
 채점 1번에도 가드레일 + 채점 복제본(`AI_CLOUD_GRADING_REPLICAS`, 기본 3) 등 LLM 호출이 여러 번
 일어나서 두 단위를 나눴다.
 
+| `ai_quota_rejections` | 한도에 막힌 요청(429) 1회 | user_id, feature, limit_kind(`requests`/`tokens`) |
+
 `feature` 값: `grading`, `tutor_chat`, `rubric`, `recommend`, `report_problem`, `weekly_report`,
 `weekly_report_scheduled`.
 
@@ -68,6 +70,7 @@ flowchart LR
 ## 조회
 
 - `GET /usage/me?days=7`: 오늘 사용량·남은 한도·초기화 시각, 최근 N일 기능별 요청 수·오류 수·토큰·비용·평균 지연시간.
+- 전체 사용자 기준 집계(일별 비용, 채점 p50/p95, 한도 초과)는 관리자 화면 `/admin`에서 본다: [ADMIN.md](ADMIN.md).
 
 기능별 지연시간 분포와 비용 (Postgres):
 

@@ -13,6 +13,7 @@ from backend.depends import UserDBDep, UserUUIDDep
 from backend.orm.models import OAuthAccounts, Users
 from backend.schema.user.input import UserUpdate
 from backend.schema.user.public import UserPublic
+from backend.services import admin
 
 router = APIRouter(
     prefix="/auth",
@@ -215,7 +216,13 @@ def get_my_profile(user_id: UserUUIDDep, user_db: UserDBDep) -> UserPublic:
             status_code=status.HTTP_404_NOT_FOUND,
             detail="사용자를 찾을 수 없습니다.",
         )
-    return UserPublic.model_validate(user)
+    return _public(user_db, user)
+
+
+def _public(user_db: UserDBDep, user: Users) -> UserPublic:
+    public = UserPublic.model_validate(user)
+    public.is_admin = admin.is_admin(user_db.session, user)
+    return public
 
 
 @router.patch("/me", response_model=UserPublic)
@@ -252,4 +259,4 @@ def update_my_profile(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="사용자를 찾을 수 없습니다.",
         )
-    return UserPublic.model_validate(user)
+    return _public(user_db, user)
