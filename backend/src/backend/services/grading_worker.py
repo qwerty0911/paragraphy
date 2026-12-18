@@ -1,0 +1,158 @@
+"""채점 워커: 큐에서 작업을 꺼내 채점하고, 진행 이벤트를 작업별 스트림에 쌓는다.
+
+한 작업의 처리 순서
+
+1. 시도 횟수를 올린다. ``GRADING_MAX_ATTEMPTS``를 넘으면 실패로 끝내고 dead letter로 보낸다
+   (같은 작업이 워커를 계속 죽이는 경우를 끊는다).
+2. 상태를 running으로 바꾸고 ``started`` 이벤트를 낸다. 대기 시간도 함께 알린다.
+3. 큐에 넣을 때 만든 ``ai_requests`` 행에 사용량을 기록하면서 채점 그래프를 스트리밍한다.
+4. 결과를 DB에 저장하고 ``result`` 이벤트를 낸 뒤 ack한다.
+
+LLM 호출 자체의 일시 오류는 그래프 안에서 이미 재시도한다(``agent.retry``). 여기까지 올라온
+예외는 다시 해도 같은 결과일 가능성이 높아서, 재시도하지 않고 ``error`` 이벤트로 끝낸다.
+ack 전에 워커 프로세스가 죽으면 작업은 큐에 남고, 다른 워커가 일정 시간 뒤 회수한다.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import socket
+import time
+from collections.abc import AsyncIterator, Callable
+from uuid import UUID
+
+from agent.facade import GradingEvent, stream_grading
+from shared.schema.analysis import AnalysisRequest, AnalysisResult
+from sqlmodel import Session
+
+from backend.orm.crud import CRUDAnalysisResult
+from backend.orm.session import db_engine
+from backend.services import ai_usage
+from backend.services.grading import build_grading_request, save_grading
+from backend.services.grading_queue import Delivery, GradingQueue
+
+logger = logging.getLogger(__name__)
+
+GradingRunner = Callable[[AnalysisRequest], AsyncIterator[GradingEvent]]
+
+# 테스트에서 가짜 채점으로 바꿔 끼울 수 있게 모듈 변수로 둔다.
+run_grading: GradingRunner = stream_grading
+
+
+def max_attempts() -> int:
+    return int(os.getenv("GRADING_MAX_ATTEMPTS", "3"))
+
+
+async def process(queue: GradingQueue, delivery: Delivery) -> None:
+    job = delivery.job
+    attempts = await queue.incr_attempts(job.job_id)
+    if attempts > max_attempts():
+        reason = f"{attempts - 1}번 시도했지만 끝내지 못했어요."
+        await queue.set_state(job.job_id, status="failed", error=reason)
+        await queue.publish(job.job_id, "error", {"status": 500, "detail": reason})
+        ai_usage.cancel_request(UUID(job.usage_request_id))
+        await queue.dead_letter(delivery, reason)
+        return
+
+    await queue.set_state(job.job_id, status="running", started_at=str(time.time()))
+    await queue.publish(
+        job.job_id,
+        "progress",
+        {
+            "stage": "started",
+            "attempt": attempts,
+            "waited_ms": round((time.time() - job.enqueued_at) * 1000),
+        },
+    )
+
+    try:
+        # 실패해도 LLM을 부르기 전이면 미터링이 요청 행을 지워 한도에서 빼 준다.
+        async with ai_usage.track_existing_request(UUID(job.usage_request_id)):
+            with Session(db_engine) as db:
+                grading_request = build_grading_request(
+                    db, UUID(job.session_id), UUID(job.answer_id)
+                )
+            if grading_request is None:
+                raise LookupError("답안을 찾을 수 없어요. 삭제됐을 수 있어요.")
+            result: AnalysisResult | None = None
+            async for kind, payload in run_grading(grading_request):
+                if kind == "stage":
+                    await queue.publish(job.job_id, "progress", {"stage": payload})
+                elif kind == "replica":
+                    done, total = payload
+                    await queue.publish(
+                        job.job_id,
+                        "progress",
+                        {"stage": "grading", "done": done, "total": total},
+                    )
+                elif kind == "grammar":
+                    await queue.publish(
+                        job.job_id, "grammar", payload.model_dump(mode="json")
+                    )
+                elif kind == "result":
+                    result = payload
+            if result is None:
+                raise ValueError("채점 결과가 비어 있습니다.")
+            with Session(db_engine) as db:
+                saved = save_grading(
+                    CRUDAnalysisResult(db), UUID(job.answer_id), result
+                )
+
+        await queue.set_state(job.job_id, status="done", result_id=str(saved.id))
+        await queue.publish(job.job_id, "result", saved.model_dump(mode="json"))
+    except Exception as exc:
+        logger.exception("채점 작업 실패 (job=%s)", job.job_id)
+        detail = f"채점에 실패했어요: {exc}"
+        await queue.set_state(job.job_id, status="failed", error=detail[:500])
+        await queue.publish(job.job_id, "error", {"status": 500, "detail": detail})
+    await queue.ack(delivery)
+
+
+async def run_worker(
+    queue: GradingQueue,
+    stop: asyncio.Event,
+    *,
+    concurrency: int | None = None,
+    consumer: str | None = None,
+) -> None:
+    """``stop``이 설정될 때까지 작업을 꺼내 처리한다. 동시에 ``concurrency``건까지."""
+    concurrency = concurrency or int(os.getenv("GRADING_WORKER_CONCURRENCY", "2"))
+    consumer = consumer or f"{socket.gethostname()}-{os.getpid()}"
+    slots = asyncio.Semaphore(concurrency)
+    running: set[asyncio.Task[None]] = set()
+    logger.info(
+        "채점 워커 시작: queue=%s consumer=%s concurrency=%d",
+        queue.name,
+        consumer,
+        concurrency,
+    )
+
+    async def handle(delivery: Delivery) -> None:
+        try:
+            await process(queue, delivery)
+        finally:
+            slots.release()
+
+    while not stop.is_set():
+        await slots.acquire()
+        try:
+            delivery = await queue.next_delivery(consumer, block_ms=2_000)
+        except Exception:
+            slots.release()
+            logger.exception(
+                "큐에서 작업을 꺼내지 못했습니다. 잠시 후 다시 시도합니다."
+            )
+            await asyncio.sleep(2)
+            continue
+        if delivery is None:
+            slots.release()
+            continue
+        task = asyncio.create_task(handle(delivery))
+        running.add(task)
+        task.add_done_callback(running.discard)
+
+    # 종료 신호를 받으면 처리 중인 작업은 끝까지 마친다(ack 전 종료 → 재처리 방지).
+    if running:
+        await asyncio.gather(*running, return_exceptions=True)

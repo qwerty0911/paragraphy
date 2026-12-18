@@ -16,6 +16,17 @@ jobs:
   python:
     name: Python (lint + test)
     runs-on: ubuntu-latest
+    services:
+      # 채점 큐 테스트(test_grading_queue.py)가 실제 Redis Streams로 돈다.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v5
 
@@ -34,6 +45,8 @@ jobs:
         run: uvx ruff format --check .
 
       - name: Backend tests
+        env:
+          REDIS_TEST_URL: redis://localhost:6379/15
         run: uv run --package backend pytest backend/tests -q
 
   frontend:

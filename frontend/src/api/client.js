@@ -248,31 +248,46 @@ async function request(path, options = {}) {
 }
 
 // Server-Sent Events를 읽는다. EventSource는 Authorization 헤더를 못 실어서
-// fetch 스트림을 직접 읽고 `event:` / `data:` 줄을 나눈다.
-async function streamEvents(path, onEvent) {
-  const response = await sendRequest(path, { headers: { Accept: 'text/event-stream' } });
+// fetch 스트림을 직접 읽고 `id:` / `event:` / `data:` 줄을 나눈다.
+// lastEventId를 주면 Last-Event-ID 헤더로 그 다음 이벤트부터 받는다.
+async function streamEvents(path, onEvent, { lastEventId } = {}) {
+  const headers = { Accept: 'text/event-stream' };
+  if (lastEventId) headers['Last-Event-ID'] = lastEventId;
+  const response = await sendRequest(path, { headers });
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   for (;;) {
-    const { value, done } = await reader.read();
+    let chunk;
+    try {
+      chunk = await reader.read();
+    } catch {
+      const error = new Error('진행 상황 연결이 끊겼어요.');
+      error.code = 'NETWORK_ERROR';
+      throw error;
+    }
+    const { value, done } = chunk;
     buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
     let boundary = buffer.indexOf('\n\n');
     while (boundary !== -1) {
       const block = buffer.slice(0, boundary);
       buffer = buffer.slice(boundary + 2);
       let event = 'message';
+      let id = null;
       const data = [];
       for (const line of block.split('\n')) {
         if (line.startsWith('event:')) event = line.slice(6).trim();
         else if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
+        else if (line.startsWith('id:')) id = line.slice(3).trim();
       }
-      if (data.length) onEvent(event, JSON.parse(data.join('\n')));
+      if (data.length) onEvent(event, JSON.parse(data.join('\n')), id);
       boundary = buffer.indexOf('\n\n');
     }
     if (done) return;
   }
 }
+
+const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 export const api = {
   async guestLogin() {
@@ -406,22 +421,34 @@ export const api = {
       answers,
     };
   },
-  // 채점은 SSE로 진행 상황을 받는다. onProgress({ stage, done, total })는 단계가
-  // 바뀔 때마다 불린다. stage: started → input_checked → grammar_done → grading(n/N)
+  // 채점은 비동기 작업이다. 작업을 큐에 넣고(202) 작업 이벤트를 SSE로 받는다.
+  // onProgress({ stage, done, total })는 단계가 바뀔 때마다 불린다.
+  // stage: queued → started → input_checked → grammar_done → grading(n/N)
   // → grading_done → output_checked.
+  // 연결이 끊겨도 작업은 서버에서 계속 돌므로, 마지막으로 받은 이벤트 다음부터 다시 받는다.
   async grade(session, onProgress) {
     if (!session.answerId) throw new Error('답안을 먼저 저장해주세요.');
+    const job = await request(`/sessions/${session.id}/answers/${session.answerId}/grading/jobs`, {
+      method: 'POST',
+    });
     let response = null;
     let failure = null;
-    await streamEvents(
-      `/sessions/${session.id}/answers/${session.answerId}/grading/stream`,
-      (event, data) => {
-        if (event === 'progress') onProgress?.(data);
-        else if (event === 'grammar') onProgress?.({ stage: 'grammar', grammar: data });
-        else if (event === 'result') response = data;
-        else if (event === 'error') failure = data;
-      },
-    );
+    let lastEventId = null;
+    const onEvent = (event, data, id) => {
+      if (id) lastEventId = id;
+      if (event === 'progress') onProgress?.(data);
+      else if (event === 'grammar') onProgress?.({ stage: 'grammar', grammar: data });
+      else if (event === 'result') response = data;
+      else if (event === 'error') failure = data;
+    };
+    for (let attempt = 0; attempt <= 3 && !response && !failure; attempt += 1) {
+      if (attempt > 0) await sleep(1000 * attempt);
+      try {
+        await streamEvents(`/grading/jobs/${job.job_id}/events`, onEvent, { lastEventId });
+      } catch (error) {
+        if (error.code !== 'NETWORK_ERROR' || attempt === 3) throw error;
+      }
+    }
     if (failure || !response) {
       const error = new Error(failure?.detail || '채점 결과를 받지 못했어요. 다시 시도해주세요.');
       error.status = failure?.status;

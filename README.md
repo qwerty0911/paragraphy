@@ -85,6 +85,8 @@ flowchart LR
         Tunnel[cloudflared<br/>Named Tunnel]
         Web[nginx<br/>정적 파일 + /api 프록시]
         API[FastAPI<br/>REST + WebSocket]
+        Redis[(Redis Streams<br/>채점 작업 큐)]
+        Worker[채점 워커]
         Agent[LangGraph 에이전트]
         Chroma[(ChromaDB)]
         Runner[GitHub Actions<br/>self-hosted runner]
@@ -92,6 +94,9 @@ flowchart LR
 
     CF <-->|아웃바운드 연결만| Tunnel
     Tunnel --> Web --> API --> Agent
+    API <-->|작업·진행 이벤트| Redis
+    Redis --> Worker --> Agent
+    Worker --> DB
     Agent --> Chroma
     API --> DB[(Supabase<br/>PostgreSQL)]
     API <--> Google[[Google OAuth]]
@@ -135,6 +140,14 @@ flowchart LR
 - **문제**: 채점은 LLM을 여러 번 불러 수십 초가 걸리는데, 화면은 끝날 때까지 시간 추정 진행 바만 보여 줬습니다.
 - **해결** ([docs/GRADING_SSE.md](docs/GRADING_SSE.md)): 채점 결과는 구조화 JSON이라 토큰 대신 **그래프 진행 단계**를 SSE로 보냅니다. LangGraph `astream`의 updates·custom 모드로 노드 완료와 채점 복제본 진행(n/3)을 받고, 먼저 끝나는 맞춤법 결과는 바로 보냅니다. 한도 초과는 스트림을 열기 전에 429로, 스트림 중 실패는 `error` 이벤트로 알리고, 스트림 안의 LLM 호출도 미터링합니다.
 
+### 비동기 채점 작업 큐 (Redis Streams)
+
+- **문제**: 채점을 요청한 API 프로세스가 끝까지 돌려서, 채점이 몰리면 LLM 동시 호출을 제한할 수 없고 새로고침·네트워크 끊김·재배포에 채점이 같이 사라졌습니다.
+- **해결** ([docs/GRADING_QUEUE.md](docs/GRADING_QUEUE.md)): API는 작업을 **Redis Streams**에 넣고 바로 `202`를 돌려주고, 별도 **워커 컨테이너**가 컨슈머 그룹으로 꺼내 채점합니다. 진행 이벤트는 작업별 스트림에 쌓여 SSE로 중계되고, 끊겨도 `Last-Event-ID`로 이어 받습니다.
+  - 결과 저장 뒤에 ack(at-least-once). 죽은 워커의 작업은 `XAUTOCLAIM`으로 다른 워커가 회수하고, 최대 시도를 넘으면 dead letter로 보냅니다.
+  - 동시 채점 수 = 워커 수 × 동시성이라 `--scale worker=N`으로 늘립니다. 큐는 인터페이스 뒤에 있어 Kafka로 바꿀 수 있습니다.
+  - 미터링과 연결: 대기 중인 작업도 한도에 잡히고, 워커는 큐에 넣을 때 만든 사용량 행을 채웁니다.
+
 ### CI/CD와 셀프 호스팅 배포
 
 - **CI** ([ci.yml](.github/workflows/ci.yml)): PR과 `main` 푸시마다 Ruff lint/format, 백엔드 pytest, 프론트 빌드, Docker 이미지 빌드.
@@ -159,7 +172,7 @@ flowchart LR
 | AI / LLM | LangGraph, LangChain, OpenAI 호환 API(스트리밍), ChromaDB, Langfuse, bareunpy, tenacity |
 | AI 평가 | DeepEval, Ragas, Plotly |
 | Backend | Python 3.14, FastAPI, SQLModel(SQLAlchemy), Alembic, PyJWT, httpx |
-| Database | PostgreSQL 17 (Supabase / 로컬 Docker) |
+| Database | PostgreSQL 17 (Supabase / 로컬 Docker), Redis 7 (Streams, 작업 큐) |
 | Frontend | React, Vite, React Router, Recharts |
 | Infra | Docker Compose, nginx, Cloudflare Tunnel, Raspberry Pi, GitHub Actions(CI/CD), uv 워크스페이스, Ruff |
 
@@ -172,7 +185,7 @@ Docker Desktop이 필요합니다.
 ```bash
 cp backend/.env.example backend/.env    # JWT_SECRET_KEY, OAUTH_GOOGLE_* 등 입력
 cp agent/.env.example agent/.env        # OPENAI_API_KEY, BASE_URL 등 LLM 설정 입력
-docker compose up -d --build            # db(Postgres) + backend:8000 + frontend:5173
+docker compose up -d --build            # db(Postgres) + redis + backend:8000 + worker + frontend:5173
 ```
 
 http://localhost:5173 에서 접속합니다. 첫 실행 때 스키마가 만들어지고 기본 문제가 자동으로 들어갑니다.
@@ -198,6 +211,9 @@ cd frontend && npm ci && npm run build
 | [agent/README.md](agent/README.md) | 에이전트 구조, 채점 모델 벤치마크, RAG 평가, Langfuse |
 | [docs/OAUTH.md](docs/OAUTH.md) | Google OAuth(PKCE) 흐름과 설정 |
 | [docs/DATABASE.md](docs/DATABASE.md) | Postgres·Supabase 설정, Alembic, 시드, 데이터 이전 |
+| [docs/AI_USAGE.md](docs/AI_USAGE.md) | AI 사용량 미터링과 일일 한도 |
+| [docs/GRADING_SSE.md](docs/GRADING_SSE.md) | 채점 진행 상황 SSE |
+| [docs/GRADING_QUEUE.md](docs/GRADING_QUEUE.md) | 비동기 채점 작업 큐(Redis Streams), 워커, 재처리·dead letter |
 | [docs/DEPLOY_PI.md](docs/DEPLOY_PI.md) | 라즈베리파이 배포, Cloudflare Tunnel, GitHub Actions 자동 배포(CD) |
 | [docs/DEMO.md](docs/DEMO.md) | 터널로 외부 공개 데모 띄우기 |
 | [agent/README.md](agent/README.md) | LangGraph 에이전트 구조, 채점 모델 벤치마크, RAG 평가, Langfuse |

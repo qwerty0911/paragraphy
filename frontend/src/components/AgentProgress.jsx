@@ -9,12 +9,16 @@ function formatElapsed(seconds) {
   return `${String(minutes).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`;
 }
 
-// 채점 SSE 이벤트를 진행 상태로 모은다. 서버 이벤트 순서:
-// started → input_checked → (grammar, grammar_done) → grading n/N … → grading_done → output_checked
+// 채점 작업 이벤트를 진행 상태로 모은다. 서버 이벤트 순서:
+// queued(대기열) → started(워커가 꺼냄) → input_checked → (grammar, grammar_done) → grading n/N … → grading_done → output_checked
 export function applyGradingEvent(state = {}, event) {
   switch (event.stage) {
+    case 'queued':
+      return { ...state, queued: true };
+    case 'started':
+      return { ...state, queued: false };
     case 'input_checked':
-      return { ...state, inputChecked: true };
+      return { ...state, queued: false, inputChecked: true };
     case 'grammar':
       return { ...state, grammarFixes: event.grammar?.revised_blocks?.length ?? 0 };
     case 'grammar_done':
@@ -50,6 +54,7 @@ function gradingSteps(grading) {
   // 입력 검사가 끝나면 맞춤법과 채점은 동시에 돈다.
   const active = (step) =>
     !step.done &&
+    !grading.queued &&
     (step.key === 'input' ||
       ((step.key === 'grammar' || step.key === 'grading') && grading.inputChecked) ||
       (step.key === 'review' && grading.gradingDone));
@@ -57,7 +62,7 @@ function gradingSteps(grading) {
 }
 
 function gradingFraction(grading) {
-  let value = 0.05;
+  let value = grading.queued ? 0.02 : 0.05;
   if (grading.inputChecked) value = 0.2;
   if (grading.replicasTotal) value += 0.6 * ((grading.replicasDone ?? 0) / grading.replicasTotal);
   if (grading.grammarDone) value += 0.05;
@@ -95,7 +100,11 @@ export default function AgentProgress({ task }) {
         <span className="agent-progress-spinner" aria-hidden="true" />
         <div className="agent-progress-copy">
           <strong>
-            {isSlow ? `${task.label}이 생각보다 오래 걸리고 있어요` : `${task.label} 중...`}
+            {isSlow
+              ? `${task.label}이 생각보다 오래 걸리고 있어요`
+              : grading?.queued
+                ? `${task.label} 대기 중... 앞선 채점이 끝나면 바로 시작해요`
+                : `${task.label} 중...`}
           </strong>
           <span>
             {grading ? '' : '예상 시간 약 30초 · '}경과 {formatElapsed(elapsedSeconds)}

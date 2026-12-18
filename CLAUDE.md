@@ -22,13 +22,14 @@ uv 워크스페이스(Python 3.14) + Vite/React 프론트엔드.
 Docker는 사용자 Mac에서만 돈다. 코드를 고친 뒤에는 실행 명령을 안내만 하고, 확인은 사용자가 한다.
 
 ```bash
-docker compose up -d --build          # db(Postgres 17) + backend:8000 + frontend:5173
+docker compose up -d --build          # db(Postgres 17) + redis + backend:8000 + worker + frontend:5173
 docker compose up -d --force-recreate backend   # .env 수정 후 반영
 docker compose down -v                # DB까지 완전 초기화 (다음 시작 때 스키마 생성 + 문제 자동 시드)
 ```
 
 - 브라우저는 `/api`로만 요청하고 Vite 프록시가 backend로 넘긴다 (`VITE_API_BASE_URL=/api`).
-- 로컬 Postgres는 `localhost:5433`에서 접속 가능.
+- 로컬 Postgres는 `localhost:5433`, Redis는 `localhost:6380`에서 접속 가능.
+- 채점은 비동기 작업이다: API가 Redis Streams에 넣고 `worker` 컨테이너가 처리한다 (`docs/GRADING_QUEUE.md`). 워커는 핫리로드가 없으니 워커 쪽 코드를 고치면 `docker compose restart worker`를 안내한다. `REDIS_URL`이 없으면 API 안의 메모리 큐로 돈다(테스트).
 - Docker Desktop이 켜져 있어야 하고, 5173 포트를 다른 node 앱이 잡고 있는 경우가 있다.
 
 ## 검사 (CI와 동일: `.github/workflows/ci.yml`)
