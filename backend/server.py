@@ -19,6 +19,7 @@ from backend.routers import (
     sessions,
     skill_reports,
     usage,
+    version,
     webhook_listner,
 )
 from backend.services.grading_queue import get_queue, worker_runs_in_api
@@ -85,6 +86,7 @@ app.include_router(grading_jobs.router)
 app.include_router(results.router)
 app.include_router(skill_reports.router)
 app.include_router(usage.router)
+app.include_router(version.router)
 app.include_router(webhook_listner.router)
 
 

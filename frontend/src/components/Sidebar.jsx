@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import Brand from './Brand';
+import BuildVersion from './BuildVersion';
 
 // 24px 선 아이콘 (장식용이라 스크린리더에서는 숨긴다)
 const icons = {
@@ -60,6 +61,7 @@ export default function Sidebar({ isOpen = false, onNavigate, user, onLogout }) 
           </button>
         </div>
       )}
+      <BuildVersion />
     </nav>
   );
 }
