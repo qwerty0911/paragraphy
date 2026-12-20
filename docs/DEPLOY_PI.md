@@ -12,6 +12,8 @@
 - 개발용 `docker-compose.yml`(Vite dev 서버, 로컬 Postgres)과 달리 `docker-compose.prod.yml`은
   소스 마운트 없이 production 이미지로 돈다.
 - 백엔드가 시작될 때 Alembic `upgrade head`가 자동 실행되고, `essay_problems/`의 기본 문제가 멱등 시드된다.
+  이 폴더는 저작권 때문에 저장소에 없다. 빈 DB로 새로 시작할 때만 맥에서 파이의 프로젝트 폴더로 복사하면 된다
+  (이미 시드된 DB는 폴더가 없어도 문제를 그대로 쓴다).
 - 웹은 기본적으로 파이 자신(`127.0.0.1:8080`)에만 열린다. 외부 공개(도메인 + Cloudflare Tunnel)는 다음 단계.
 
 ## 0. 파이 준비 (한 번만)
@@ -56,7 +58,7 @@ scp -r agent/chroma_data pi@<파이IP>:~/paragraphy/agent/    # 맥에 있을 �
 | `OAUTH_REDIRECT_BASE_URL` | `http://localhost:8080/api` (지금 단계. 공개 주소가 생기면 `https://<주소>/api`) |
 | `FRONTEND_URL` | `http://localhost:8080` |
 | `CORS_ORIGIN` | `http://localhost:8080` |
-| `PROBLEM_PATH` | 비워 둔다 (이미지에 포함된 경로를 쓴다) |
+| `PROBLEM_PATH` | 비워 둔다 (compose가 `./essay_problems`를 붙인다) |
 | `DEPLOY_WEBHOOK_SECRET` | 비워 둔다 (CI/CD 단계에서 설정) |
 
 `agent/.env`(OpenAI 키, 모델명, Langfuse 키)는 맥과 같으면 그대로 둔다.

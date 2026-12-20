@@ -19,12 +19,13 @@ from backend.depends import (
     AnalysisSessionDBDep,
     ChatMessageDBDep,
     ChatSessionDBDep,
+    ProblemDBDep,
     RequestDBDep,
     UserAnswerDBDep,
     UserUUIDDep,
     ai_metered,
 )
-from backend.orm.models import AnalysisSessions
+from backend.orm.models import AnalysisSessions, UserAnswers
 from backend.schema.analysis_result.public import AnalysisResultPublic
 from backend.schema.analysis_session.input import (
     AnalysisSessionCreate,
@@ -84,10 +85,19 @@ def create_session(
     user_id: UserUUIDDep,
     request: AnalysisSessionRequest,
     analysis_session_db: AnalysisSessionDBDep,
+    problem_db: ProblemDBDep,
 ):
     existing = analysis_session_db.get_by_user_and_problem(user_id, request.problem_id)
     if existing:
         return existing
+
+    problem = problem_db.get(request.problem_id)
+    # 남의 비공개 문제는 있는지도 알리지 않는다(삭제 API와 같은 규칙).
+    if problem is None or (problem.created_by_user and problem.user_id != user_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="문제를 찾을 수 없어요. 삭제됐을 수 있어요.",
+        )
 
     try:
         return analysis_session_db.create(
@@ -144,6 +154,15 @@ def update_session_answer(
     )
 
 
+def _next_round_name(answers: list[UserAnswers]) -> str:
+    """아직 쓰지 않은 "N회차". 중간 회차를 지운 뒤에도 같은 이름이 둘 생기지 않는다."""
+    used = {answer.name for answer in answers}
+    number = len(answers) + 1
+    while f"{number}회차" in used:
+        number += 1
+    return f"{number}회차"
+
+
 @router.post("/{session_id}/answers")
 def insert_session_answer(
     session_id: UUID,
@@ -151,8 +170,7 @@ def insert_session_answer(
     user_answer_db: UserAnswerDBDep,
     session: ValidSessionDep,
 ) -> UpsertResult:
-    round_no = len(session.user_answers) + 1
-    name = req.name.strip() if req.name and req.name.strip() else f"{round_no}회차"
+    name = (req.name or "").strip() or _next_round_name(session.user_answers)
     new_answer = user_answer_db.create(
         UserAnswerCreate(
             session_id=session_id,

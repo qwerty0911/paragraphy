@@ -40,8 +40,7 @@ CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000", "--reload",
 
 # 3. Production stage (multi-worker)
 FROM base AS production
-# 문제 데이터는 이미지에 포함한다(개발 환경처럼 볼륨으로 마운트하지 않음).
-COPY essay_problems /app/essay_problems
+# 기출문제 원본은 저작권 때문에 저장소·이미지에 넣지 않고, 서버의 폴더를 볼륨으로 붙인다.
 # DATABASE_URL 은 backend/.env 에서 받는다(Supabase 등). 시작 시 Alembic upgrade head 자동 실행.
 ENV PROBLEM_PATH=/app/essay_problems
 RUN mkdir -p /app/agent/chroma_data

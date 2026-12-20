@@ -151,6 +151,64 @@ def test_same_answer_is_served_from_cache(client, answer, monkeypatch):
     assert rows[1].status == "ok" and rows[1].input_tokens == 0
 
 
+def test_failed_spelling_check_is_not_cached(client, answer, monkeypatch):
+    """맞춤법 서버가 잠깐 죽었을 때의 빈 결과를 복구된 뒤에도 돌려주면 안 된다."""
+    from backend.services import grading_cache
+
+    cache = MemoryGradingCache(ttl=60)
+    monkeypatch.setattr(grading_worker, "get_cache", lambda: cache)
+    monkeypatch.setattr(grading_cache, "spelling_configured", lambda: True)
+    down = True
+
+    async def stream(request):
+        async for kind, payload in fake_stream(request):
+            if kind == "result" and down:
+                grammar = payload.grammar_result.model_copy(update={"failed": True})
+                payload = payload.model_copy(update={"grammar_result": grammar})
+            yield kind, payload
+
+    monkeypatch.setattr(grading_worker, "run_grading", stream)
+    headers = _auth(answer["token"])
+
+    def grade() -> tuple[list[dict], dict]:
+        job = client.post(answer["jobs_url"], headers=headers).json()
+        events = _parse_sse(client.get(job["events_url"], headers=headers).text)
+        return [data for _, _, data in events], events[-1][2]
+
+    _, result = grade()
+    assert result["grammar_result"]["failed"] is True
+    down = False
+    events, result = grade()
+    assert {"stage": "cache_hit"} not in events
+    assert result["grammar_result"]["failed"] is False
+    events, _ = grade()  # 정상 결과는 캐시된다
+    assert {"stage": "cache_hit"} in events
+
+
+def test_stuck_grading_times_out(client, answer, monkeypatch):
+    """응답이 멈춘 채점이 워커 슬롯을 계속 차지하지 않는다."""
+
+    async def stuck(_request):
+        yield "stage", "input_checked"
+        await asyncio.sleep(60)
+
+    monkeypatch.setenv("GRADING_JOB_TIMEOUT_SECONDS", "0.2")
+    monkeypatch.setattr(grading_worker, "run_grading", stuck)
+    headers = _auth(answer["token"])
+    started = time.perf_counter()
+    job = client.post(answer["jobs_url"], headers=headers).json()
+    events = _parse_sse(client.get(job["events_url"], headers=headers).text)
+    assert time.perf_counter() - started < 10
+    assert events[-1][1] == "error" and "오래 걸려" in events[-1][2]["detail"]
+    status = client.get(f"/grading/jobs/{job['job_id']}", headers=headers).json()
+    assert status["status"] == "failed"
+
+    monkeypatch.setattr(grading_worker, "run_grading", fake_stream)
+    job = client.post(answer["jobs_url"], headers=headers).json()
+    events = _parse_sse(client.get(job["events_url"], headers=headers).text)
+    assert events[-1][1] == "result"
+
+
 def test_other_user_cannot_see_job(client, answer, monkeypatch):
     monkeypatch.setattr(grading_worker, "run_grading", fake_stream)
     job_id = client.post(answer["jobs_url"], headers=_auth(answer["token"])).json()[

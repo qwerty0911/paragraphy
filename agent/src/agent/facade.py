@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator
 from typing import Literal, cast, override
 
 from langfuse import observe, propagate_attributes
+from shared.errors import AgentError, InputBlockedError
 from shared.protocol import (
     AnalysisAgentProtocol,
     RecommendAgentProtocol,
@@ -68,8 +69,10 @@ class RubricAgent(RubricAgentProtocol):
         ):
             result_raw = await rubric_app.ainvoke(RubricState(request=input))
         result = RubricState.model_validate(result_raw)
+        if result.blocked:
+            raise InputBlockedError(result.error)
         if result.error:
-            raise ValueError(result.error)
+            raise AgentError(result.error)
         return _to_backend_rubric_list(RubricGenerationOutput(rubrics=result.rubrics))
 
 
@@ -87,8 +90,10 @@ class AnalysisAgent(AnalysisAgentProtocol):
         ):
             result_raw = await grading_app.ainvoke(GradingState(request=input))
         result = GradingState.model_validate(result_raw)
-        if result.error or result.input_error:
-            raise ValueError(result.error or result.input_error)
+        if result.input_error:
+            raise InputBlockedError(result.input_error)
+        if result.error:
+            raise AgentError(result.error)
         return _to_backend_analysis_result(
             AnalysisOutput(
                 grammar_result=result.grammar_result,
@@ -121,7 +126,7 @@ async def stream_grading(input: AnalysisRequest) -> AsyncIterator[GradingEvent]:
     ``AnalysisAgent.run()``과 같은 그래프를 돌리되, 노드가 끝날 때마다 진행 단계를
     알려 준다. 맞춤법 검사는 채점보다 먼저 끝나므로 결과를 먼저 넘기고, 채점
     복제본이 하나씩 끝날 때마다 ("replica", (끝난 수, 전체 수))를 넘긴다.
-    마지막에 ("result", AnalysisResult)를 넘기고, 실패하면 ValueError를 낸다.
+    마지막에 ("result", AnalysisResult)를 넘기고, 실패하면 AgentError를 낸다.
     """
     with propagate_attributes(
         user_id=input.user_identifier,
@@ -154,9 +159,11 @@ async def stream_grading(input: AnalysisRequest) -> AsyncIterator[GradingEvent]:
                 final = GradingState.model_validate(payload)
 
     if final is None:
-        raise ValueError("채점 결과가 비어 있습니다.")
-    if final.error or final.input_error:
-        raise ValueError(final.error or final.input_error)
+        raise AgentError("채점 결과가 비어 있습니다.")
+    if final.input_error:
+        raise InputBlockedError(final.input_error)
+    if final.error:
+        raise AgentError(final.error)
     yield (
         "result",
         _to_backend_analysis_result(
@@ -263,8 +270,10 @@ class SkillReportAgent(SkillReportAgentProtocol):
         ):
             result_raw = await skill_report_app.ainvoke(SkillReportState(request=input))
         result = SkillReportState.model_validate(result_raw)
+        if result.blocked:
+            raise InputBlockedError(result.error)
         if result.error or result.report is None:
-            raise ValueError(result.error or "주간 리포트 결과가 비어 있습니다.")
+            raise AgentError(result.error or "주간 리포트 결과가 비어 있습니다.")
         return result.report
 
 

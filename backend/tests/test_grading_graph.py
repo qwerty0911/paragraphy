@@ -43,7 +43,7 @@ def fake_llm(monkeypatch):
         return GuardrailResult(False, "safe", "")
 
     class FakeModel:
-        async def ainvoke(self, _messages):
+        async def ainvoke(self, _messages, **_kwargs):
             calls["grading"] += 1
             await asyncio.sleep(GRADING_S)
             return GradingOutput(criteria_scores=SCORES, overall_comment="좋아요")

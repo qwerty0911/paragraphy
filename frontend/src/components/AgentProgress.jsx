@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isGrammarFailed } from '../api/client';
 import './AgentProgress.css';
 
 const EXPECTED_SECONDS = 30;
@@ -32,6 +33,7 @@ export function applyGradingEvent(state = {}, event) {
     case 'input_checked':
       return { ...state, queued: false, inputChecked: true };
     case 'grammar':
+      if (isGrammarFailed(event.grammar)) return { ...state, grammarFailed: true };
       return { ...state, grammarFixes: event.grammar?.revised_blocks?.length ?? 0 };
     case 'grammar_done':
       return { ...state, grammarDone: true };
@@ -54,8 +56,9 @@ function gradingSteps(grading) {
     { key: 'input', label: '입력 검사', done: grading.inputChecked },
     {
       key: 'grammar',
-      label:
-        grading.grammarDone && grading.grammarFixes !== undefined
+      label: grading.grammarFailed
+        ? '맞춤법 검사 못 함'
+        : grading.grammarDone && grading.grammarFixes !== undefined
           ? `맞춤법 ${grading.grammarFixes}곳`
           : '맞춤법 검사',
       done: grading.grammarDone,

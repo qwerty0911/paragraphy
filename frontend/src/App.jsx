@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useMatch, useNavigate } from 'r
 import { api } from './api/client';
 import AgentProgress, { applyGradingEvent } from './components/AgentProgress';
 import Brand from './components/Brand';
+import EmptyState from './components/EmptyState';
 import LoginModal from './components/LoginModal';
 import Sidebar from './components/Sidebar';
 import TutorChatModal from './components/TutorChatModal';
@@ -63,6 +64,18 @@ function AppLayout({
     : isSessionPage && !isWritingNewAnswer && data.session?.answerSubmitted
       ? data.session.results.at(-1)
       : null;
+  // 목록을 못 불러왔으면 "불러오는 중"이나 빈 목록 대신 이유와 다시 시도 버튼을 보여 준다.
+  const withLists = (page) =>
+    data.loadError ? (
+      <EmptyState
+        title="목록을 불러오지 못했어요"
+        description={data.loadError}
+        actionLabel="다시 시도"
+        onAction={data.loadLists}
+      />
+    ) : (
+      page
+    );
   const logout = () => {
     api.clearToken();
     actions.clear();
@@ -124,7 +137,7 @@ function AppLayout({
             <Routes>
               <Route
                 path="/problems"
-                element={
+                element={withLists(
                   <ProblemsPage
                     problems={data.problems}
                     sessions={data.sessions}
@@ -134,8 +147,8 @@ function AppLayout({
                     onCreate={actions.createProblem}
                     onDeleteProblem={actions.deleteProblem}
                     onRecommend={actions.recommendProblems}
-                  />
-                }
+                  />,
+                )}
               />
               <Route
                 path="/sessions/:sessionId"
@@ -153,7 +166,9 @@ function AppLayout({
               />
               <Route
                 path="/history"
-                element={<HistoryPage sessions={data.sessions} onDelete={actions.deleteSession} />}
+                element={withLists(
+                  <HistoryPage sessions={data.sessions} onDelete={actions.deleteSession} />,
+                )}
               />
               <Route
                 path="/history/:sessionId"
@@ -178,7 +193,10 @@ function AppLayout({
                   />
                 }
               />
-              <Route path="/compare" element={<ComparePage sessions={data.sessions} />} />
+              <Route
+                path="/compare"
+                element={withLists(<ComparePage sessions={data.sessions} />)}
+              />
               <Route
                 path="/compare/:sessionId"
                 element={

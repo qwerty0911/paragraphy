@@ -1,29 +1,37 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Workbench from '../components/Workbench';
+import SessionLoading from '../components/SessionLoading';
+import { useCurrentSession } from '../hooks/useCurrentSession';
 
 export default function AnswerDetailPage({ user, session, onLoad, onSave, onGrade }) {
   const { sessionId, answerId } = useParams();
   const navigate = useNavigate();
-  const isCurrentSession = String(session?.id) === sessionId;
-  const loadAttemptRef = useRef(null);
-  const loadKey = user ? `${user.identifier}:${sessionId}` : null;
+  const { isCurrentSession, loadError, loadCurrentSession } = useCurrentSession({
+    user,
+    session,
+    sessionId,
+    onLoad,
+  });
   const [isEditing, setIsEditing] = useState(false);
-  useEffect(() => {
-    if (!user || isCurrentSession || loadAttemptRef.current === loadKey) return;
-    loadAttemptRef.current = loadKey;
-    onLoad(sessionId).catch(() => {});
-  }, [user, sessionId, isCurrentSession, onLoad, loadKey]);
+  // 수정 중에 이미 만들어 둔 다음 회차. 채점이 실패해 다시 시도할 때 회차가 또 늘지 않게 한다.
+  const createdAnswerIdRef = useRef(null);
   useEffect(() => {
     setIsEditing(false);
+    createdAnswerIdRef.current = null;
   }, [answerId]);
-  if (!isCurrentSession) return <div className="panel-empty">세션을 불러오는 중입니다.</div>;
+  if (!isCurrentSession) return <SessionLoading error={loadError} onRetry={loadCurrentSession} />;
 
   const answer = session.answers.find((item) => item.id === answerId);
   if (!answer) return <div className="panel-empty">해당 답안을 찾을 수 없습니다.</div>;
 
-  const saveAsNextRound = (answerText, options) =>
-    onSave(answerText, { ...options, createNew: true });
+  const saveAsNextRound = async (answerText, options) => {
+    const alreadyCreated =
+      createdAnswerIdRef.current !== null && createdAnswerIdRef.current === session.answerId;
+    const savedSession = await onSave(answerText, { ...options, createNew: !alreadyCreated });
+    createdAnswerIdRef.current = savedSession?.answerId ?? null;
+    return savedSession;
+  };
   const openSavedAnswer = (savedSession) => {
     if (savedSession?.answerId) {
       navigate(`/history/${sessionId}/answers/${savedSession.answerId}`, { replace: true });

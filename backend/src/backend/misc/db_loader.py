@@ -102,7 +102,9 @@ def load_problem(session: Session | None = None) -> list[Problems]:
     directory = problem_path
 
     if not directory.exists() or not directory.is_dir():
-        raise FileNotFoundError(f"Directory not found: {directory}")
+        # 기출문제 원본은 저장소에 없다. 새로 클론한 환경에서도 서버는 떠야 한다.
+        logger.warning("기본 문제 폴더가 없어 시드를 건너뜁니다: %s", directory)
+        return []
 
     # Group files by (directory, university, year, title)
     grouped: dict[tuple[Path, str, int, str], dict[str, Any]] = {}

@@ -1,12 +1,15 @@
 import asyncio
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import dotenv
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from shared.errors import AgentError, InputBlockedError
 from sqlmodel import Session
 
 from backend.misc.db_loader import load_problem
@@ -27,6 +30,8 @@ from backend.services.grading_worker import run_worker
 from backend.services.weekly_report_scheduler import run_weekly_report_scheduler
 
 dotenv.load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 CORS_ORIGIN = os.getenv(
     "CORS_ORIGIN", "http://localhost:5173,http://127.0.0.1:5173"
@@ -78,6 +83,22 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(InputBlockedError)
+async def input_blocked(_request: Request, exc: InputBlockedError) -> JSONResponse:
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
+@app.exception_handler(AgentError)
+async def agent_failed(request: Request, exc: AgentError) -> JSONResponse:
+    # 예외 문구에는 모델·서버 내부 정보가 섞일 수 있어 로그에만 남긴다.
+    logger.error("AI 요청 실패 (%s): %s", request.url.path, exc)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "AI가 응답을 만들지 못했어요. 잠시 후 다시 시도해 주세요."},
+    )
+
 
 app.include_router(auth.router)
 app.include_router(problems.router)

@@ -31,7 +31,10 @@ SKILLS: tuple[tuple[str, str], ...] = (
 def guardrail_input_node(state: SkillReportState) -> dict[str, object]:
     result = guardrails.check_input_safety(state.request.model_dump_json())
     if result.flagged:
-        return {"error": f"입력 검증에서 차단됨 ({result.category}): {result.reason}"}
+        return {
+            "error": f"입력 검증에서 차단됨 ({result.category}): {result.reason}",
+            "blocked": True,
+        }
     return {}
 
 

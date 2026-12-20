@@ -43,6 +43,7 @@ uv run alembic upgrade head   # 또는 서버 재시작
 
 서버가 시작될 때마다 `essay_problems/` 의 기출문제·채점기준을 DB에 넣는다(`backend/misc/db_loader.py`).
 
+- `essay_problems/` 는 저작권 때문에 저장소에 없다. 폴더가 없거나 비어 있으면 시드를 건너뛰고 서버는 그대로 뜬다.
 - (제목, 대학, 연도)가 같은 기본 문제가 있으면 새로 만들지 않는다 → 재시작·초기화해도 중복 없음.
 - 파일 내용이 바뀐 경우에만 문제·채점기준을 갱신한다.
 - 로컬 DB 완전 초기화: `docker compose down -v && docker compose up -d` → 빈 DB에 스키마 생성 + 기본 문제 시드.

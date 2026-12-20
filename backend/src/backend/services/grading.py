@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from pydantic import BaseModel
 from shared.schema.analysis import AnalysisRequest, AnalysisResult
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from backend.orm.crud import CRUDAnalysisResult
@@ -38,20 +39,27 @@ def save_grading(
 ) -> AnalysisResultPublic:
     """채점 결과를 저장한다. 다시 채점하면 기존 결과를 덮어쓴다."""
     existing = analysis_result_db.get_by_answer(answer_id)
-    if existing is not None:
-        updated = analysis_result_db.update(
-            existing.id, AnalysisResultUpdate(**res.model_dump())
-        )
-        if updated is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Analysis result not found.",
+    if existing is None:
+        try:
+            created = analysis_result_db.create(
+                AnalysisResultCreate(answer_id=answer_id, **res.model_dump())
             )
-        return AnalysisResultPublic.model_validate(updated)
-    res_db = analysis_result_db.create(
-        AnalysisResultCreate(answer_id=answer_id, **res.model_dump())
+            return AnalysisResultPublic.model_validate(created)
+        except IntegrityError:
+            # 같은 답안의 다른 채점이 방금 먼저 저장했다. 새 행 대신 그 행을 덮어쓴다.
+            analysis_result_db.rollback()
+            existing = analysis_result_db.get_by_answer(answer_id)
+            if existing is None:
+                raise
+    updated = analysis_result_db.update(
+        existing.id, AnalysisResultUpdate(**res.model_dump())
     )
-    return AnalysisResultPublic.model_validate(res_db)
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Analysis result not found.",
+        )
+    return AnalysisResultPublic.model_validate(updated)
 
 
 def sse(event: str, data: object) -> str:

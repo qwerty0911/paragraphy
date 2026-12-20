@@ -20,3 +20,5 @@ class RubricState(BaseModel):
     request: RubricGenerationRequest
     rubrics: list[RubricSuggestion] = Field(default_factory=list)
     error: str | None = None
+    # error가 생성 실패가 아니라 입력 가드레일 차단인지
+    blocked: bool = False

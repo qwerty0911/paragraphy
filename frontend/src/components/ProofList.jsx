@@ -1,12 +1,27 @@
 import { useEffect, useRef } from 'react';
 
-export default function ProofList({ errors, selectedIndex = null, onSelect = () => {} }) {
+export default function ProofList({
+  errors,
+  failed = false,
+  selectedIndex = null,
+  onSelect = () => {},
+}) {
   const selectedRef = useRef(null);
 
   useEffect(() => {
     if (selectedIndex !== null) selectedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [selectedIndex]);
 
+  if (failed) {
+    return (
+      <div className="proof-box">
+        <div className="proof-tag">안내</div>
+        <div className="proof-text">
+          이번에는 맞춤법 검사를 하지 못했어요. 채점 점수에는 영향이 없어요.
+        </div>
+      </div>
+    );
+  }
   if (!errors.length) {
     return (
       <div className="proof-box">

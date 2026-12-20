@@ -42,6 +42,20 @@ class AgentSettings:
     # OpenAI prompt_cache_key를 보낼지. 같은 문제의 채점을 같은 캐시 서버로 보내 적중률을
     # 높인다. 모르는 파라미터를 거부하는 게이트웨이가 있어서 기본은 api.openai.com일 때만.
     ai_cloud_prompt_cache_key: bool = False
+    # 응답이 이만큼(초) 오지 않으면 끊는다. 스트리밍이면 조각 사이 간격 기준이다.
+    ai_cloud_timeout_seconds: float = 60
+    bareun_timeout_seconds: float = 20
+
+
+def _seconds(name: str, default: str) -> float:
+    raw = os.getenv(name, "").strip() or default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name}는 숫자(초)여야 합니다.") from exc
+    if value <= 0:
+        raise ValueError(f"{name}는 0보다 커야 합니다.")
+    return value
 
 
 def _flag(name: str, default: bool) -> bool:
@@ -154,4 +168,6 @@ settings = AgentSettings(
     ai_grading_replica_stagger_ms=int(
         os.getenv("AI_GRADING_REPLICA_STAGGER_MS", "0").strip() or 0
     ),
+    ai_cloud_timeout_seconds=_seconds("AI_CLOUD_TIMEOUT_SECONDS", "60"),
+    bareun_timeout_seconds=_seconds("BAREUN_TIMEOUT_SECONDS", "20"),
 )

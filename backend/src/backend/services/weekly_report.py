@@ -10,11 +10,18 @@ from agent import SkillReportAgent
 from shared.protocol import SkillReportAgentProtocol
 from shared.schema.skill_report import GradedAnswerReview, WeeklySkillReportRequest
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from backend.orm.crud import CRUDAnalysisResult, CRUDUserSkillReport
-from backend.orm.models import UserSkillReports
+from backend.orm.models import (
+    AnalysisResults,
+    AnalysisSessions,
+    UserAnswers,
+    UserSkillReports,
+)
 from backend.schema.skill_report import UserSkillReportCreate
+
+logger = logging.getLogger(__name__)
 
 KST = ZoneInfo("Asia/Seoul")
 WEEKLY_PERIOD_TYPE = "weekly"
@@ -126,11 +133,43 @@ async def create_weekly_report(
         return existing
 
 
+def _users_graded_in(period_start: datetime, period_end: datetime) -> list[UUID]:
+    """기간 안에 채점 결과가 있는 사용자. 리포트를 만들 대상이다."""
+    from backend.orm.session import db_engine
+
+    statement = (
+        select(AnalysisSessions.user_id)
+        .join(UserAnswers, col(UserAnswers.session_id) == col(AnalysisSessions.id))
+        .join(AnalysisResults, col(AnalysisResults.answer_id) == col(UserAnswers.id))
+        .where(col(AnalysisResults.created_at) >= period_start)
+        .where(col(AnalysisResults.created_at) < period_end)
+        .distinct()
+    )
+    with Session(db_engine) as session:
+        return list(session.exec(statement).all())
+
+
 async def generate_weekly_reports_for_period(
     period_start: datetime,
     period_end: datetime,
 ) -> None:
-    """Generate reports and queue their email delivery for all users."""
+    """Generate reports and queue their email delivery for all users.
+
+    이미 만든 리포트와 이미 보낸 메일은 건너뛰므로 같은 기간을 여러 번 실행해도 된다.
+    """
+    user_ids = await asyncio.to_thread(_users_graded_in, period_start, period_end)
+    for user_id in user_ids:
+        try:
+            await _report_to_user(user_id, period_start, period_end)
+        except Exception:
+            # One user's model, DB or SMTP failure must not prevent the rest
+            # of the weekly batch from being processed.
+            logger.exception("Weekly report failed for user %s", user_id)
+
+
+async def _report_to_user(
+    user_id: UUID, period_start: datetime, period_end: datetime
+) -> None:
     from backend.orm.crud import CRUDCoachMessage, CRUDUser
     from backend.orm.session import db_engine
     from backend.schema.coach_message import CoachMessageCreate
@@ -140,53 +179,41 @@ async def generate_weekly_reports_for_period(
         send_weekly_report_email,
     )
 
+    # 사용자마다 세션을 새로 연다. 함께 쓰면 한 사용자의 DB 오류로 깨진 세션 때문에
+    # 나머지 사용자도 모두 실패한다.
     with Session(db_engine) as session:
-        user_db = CRUDUser(session)
-        result_db = CRUDAnalysisResult(session)
-        report_db = CRUDUserSkillReport(session)
+        user = CRUDUser(session).get(user_id)
+        if user is None:
+            return
+        # 정기 리포트는 사용자가 직접 부른 게 아니므로 한도에서 빼고 기록만 한다.
+        async with track_ai_request(
+            user_id,
+            "weekly_report_scheduled",
+            enforce_quota=False,
+            keep_empty=False,
+        ):
+            report = await create_weekly_report(
+                user_id,
+                period_start,
+                period_end,
+                CRUDAnalysisResult(session),
+                CRUDUserSkillReport(session),
+                SkillReportAgent(),
+            )
+        if report is None or not user.email:
+            return
+
         message_db = CRUDCoachMessage(session)
-        agent = SkillReportAgent()
-
-        for user in user_db.get_multi(limit=10_000):
-            try:
-                # 정기 리포트는 사용자가 직접 부른 게 아니므로 한도에서 빼고 기록만 한다.
-                async with track_ai_request(
-                    user.id,
-                    "weekly_report_scheduled",
-                    enforce_quota=False,
-                    keep_empty=False,
-                ):
-                    report = await create_weekly_report(
-                        user.id,
-                        period_start,
-                        period_end,
-                        result_db,
-                        report_db,
-                        agent,
-                    )
-                if report is None or not user.email:
-                    continue
-
-                existing_message = message_db.get_by_report_and_type(
-                    report.id, "weekly_report"
-                )
-                if existing_message is not None:
-                    continue
-
-                message = message_db.create(
-                    CoachMessageCreate(
-                        user_id=user.id,
-                        skill_report_id=report.id,
-                        recipient_email=user.email,
-                        title="이번 주 논술 리포트가 도착했어요",
-                        content=render_weekly_report_html(report),
-                        scheduled_at=period_end,
-                    )
-                )
-                await asyncio.to_thread(send_weekly_report_email, message.id)
-            except Exception:
-                # One user's model or SMTP failure must not prevent the rest
-                # of the weekly batch from being processed.
-                logging.getLogger(__name__).exception(
-                    "Weekly report failed for user %s", user.id
-                )
+        if message_db.get_by_report_and_type(report.id, "weekly_report") is not None:
+            return
+        message = message_db.create(
+            CoachMessageCreate(
+                user_id=user_id,
+                skill_report_id=report.id,
+                recipient_email=user.email,
+                title="이번 주 논술 리포트가 도착했어요",
+                content=render_weekly_report_html(report),
+                scheduled_at=period_end,
+            )
+        )
+        await asyncio.to_thread(send_weekly_report_email, message.id)

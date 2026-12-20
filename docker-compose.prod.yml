@@ -30,6 +30,8 @@ services:
       - PROBLEM_PATH=/app/essay_problems
       - REDIS_URL=redis://redis:6379/0
     volumes:
+      # 저장소에 없는 폴더다. 비어 있으면 시드만 건너뛰고, 이미 DB에 있는 문제는 그대로 쓴다.
+      - ./essay_problems:/app/essay_problems:ro
       - ./agent/chroma_data:/app/agent/chroma_data
       - chroma_cache:/root/.cache
     depends_on:

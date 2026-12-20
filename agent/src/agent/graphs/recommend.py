@@ -8,6 +8,7 @@ import logging
 from langchain_core.messages import HumanMessage
 from langfuse import observe
 from langgraph.graph import END, START, StateGraph
+from shared.errors import AgentError, InputBlockedError
 from shared.schema.recommend import (
     GeneratedProblem,
     RecommendedProblem,
@@ -154,7 +155,10 @@ async def _run_recommend(request: RecommendRequest) -> RecommendResult:
 def guardrail_input_node(state: RecommendState) -> dict[str, object]:
     result = guardrails.check_input_safety(state.request.keyword)
     if result.flagged:
-        return {"error": f"입력 검증에서 차단됨 ({result.category}): {result.reason}"}
+        return {
+            "error": f"입력 검증에서 차단됨 ({result.category}): {result.reason}",
+            "blocked": True,
+        }
     return {}
 
 
@@ -191,6 +195,8 @@ recommend_app = build_recommend_graph()
 async def run_recommend(request: RecommendRequest) -> RecommendResult:
     result_raw = await recommend_app.ainvoke(RecommendState(request=request))
     state = RecommendState.model_validate(result_raw)
+    if state.blocked:
+        raise InputBlockedError(state.error)
     if state.error or state.result is None:
-        raise ValueError(state.error or "추천 문제 생성 결과가 비어 있습니다.")
+        raise AgentError(state.error or "추천 문제 생성 결과가 비어 있습니다.")
     return state.result

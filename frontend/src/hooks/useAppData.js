@@ -5,6 +5,7 @@ export default function useAppData(user) {
   const [problems, setProblems] = useState([]);
   const [session, setSession] = useState(null);
   const [sessions, setSessions] = useState([]);
+  const [loadError, setLoadError] = useState('');
 
   const refreshProblems = useCallback(async () => {
     setProblems(await api.getProblems());
@@ -14,13 +15,24 @@ export default function useAppData(user) {
     setSessions(await api.getSessions());
   }, []);
 
-  useEffect(() => {
-    if (!user) return;
-    Promise.all([api.getProblems(), api.getSessions()]).then(([loadedProblems, loadedSessions]) => {
+  const loadLists = useCallback(async () => {
+    setLoadError('');
+    try {
+      const [loadedProblems, loadedSessions] = await Promise.all([
+        api.getProblems(),
+        api.getSessions(),
+      ]);
       setProblems(loadedProblems);
       setSessions(loadedSessions);
-    });
-  }, [user]);
+    } catch (err) {
+      // 로그인 만료(401)는 로그인 창이 따로 안내한다.
+      if (err.status !== 401) setLoadError(err.message);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) loadLists();
+  }, [user, loadLists]);
 
   const createSession = useCallback(async (problem) => {
     const created = await api.createSession(problem);
@@ -120,12 +132,15 @@ export default function useAppData(user) {
     setProblems([]);
     setSession(null);
     setSessions([]);
+    setLoadError('');
   }, []);
 
   return {
     problems,
     session,
     sessions,
+    loadError,
+    loadLists,
     refreshProblems,
     createSession,
     loadSession,
