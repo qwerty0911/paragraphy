@@ -39,6 +39,7 @@ function AppLayout({
   const [isWritingNewAnswer, setIsWritingNewAnswer] = useState(false);
   const [isNavOpen, setIsNavOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isLoginOpen, setIsLoginOpen] = useState(false);
   useEffect(() => {
     if (!user || user.isGuest) {
       setIsAdmin(false);
@@ -131,6 +132,10 @@ function AppLayout({
             user={user}
             isAdmin={isAdmin}
             onLogout={logout}
+            onLogin={() => {
+              setIsNavOpen(false);
+              setIsLoginOpen(true);
+            }}
           />
           {isNavOpen && <div className="sidebar-backdrop" onClick={() => setIsNavOpen(false)} />}
           <main className="main-content">
@@ -227,6 +232,9 @@ function AppLayout({
       </div>
       {user && tutorResult && <TutorChatModal session={data.session} result={tutorResult} />}
       {!user && <LoginModal onGuestLogin={actions.guestLogin} />}
+      {user?.isGuest && isLoginOpen && (
+        <LoginModal isGuestUpgrade onClose={() => setIsLoginOpen(false)} />
+      )}
     </>
   );
 }
