@@ -335,6 +335,7 @@ sudo ./svc.sh status            # active (running) 이면 성공
 | --- | --- |
 | PR, `dev` push | CI 만 돈다. 배포 안 함 |
 | `main` push, CI 실패 | 배포 안 함 |
+| `main` push, 문서만 바뀜 (`*.md`, `docs/**`) | CI·배포 모두 건너뜀 (`ci.yml` 의 `paths-ignore`). 바로 반영하려면 Run workflow |
 | 배포 중 또 push | 앞 배포가 끝날 때까지 기다렸다가 이어서 (`concurrency`) |
 | 파이에서 추적 파일을 직접 고쳐 둠 | 덮어쓰지 않고 실패. 파이에서 `git status` 로 정리 |
 | 빌드·헬스체크 실패 | backend 로그를 남기고 이전 커밋으로 `reset --hard` 후 다시 띄움 |
