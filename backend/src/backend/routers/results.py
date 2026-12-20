@@ -1,3 +1,4 @@
+import asyncio
 from typing import Annotated
 from uuid import UUID
 
@@ -13,28 +14,21 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel, Field
-from shared.schema.tutor import TutorChatInput, TutorChatOutput
+from shared.schema.tutor import ChatMessage, TutorChatInput, TutorChatOutput
 
 from backend import security
 from backend.depends import (
     AnalysisResultDBDep,
-    ChatMessageDBDep,
-    ChatSessionDBDep,
+    RequestDBDep,
     TutorChatAgentDep,
-    UserDBDep,
     UserUUIDDep,
     ai_metered,
 )
 from backend.orm.models import AnalysisResults
-from backend.schema.analysis_result.response import (
-    AnalysisResultPublicWithProblemAnswer,
-)
-from backend.schema.chat_message.input import ChatMessageCreate
 from backend.schema.chat_message.public import ChatMessagePublic
-from backend.schema.chat_session.input import ChatSessionCreate
-from backend.schema.problem.response import ProblemPublicWithRubrics
-from backend.schema.user_answer.public import UserAnswerPublic
+from backend.services import tutor_chat
 from backend.services.ai_usage import track_ai_request
+from backend.services.tutor_chat import TutorChatError
 
 router = APIRouter(
     prefix="/results",
@@ -126,44 +120,33 @@ def get_result_ranking(
 async def chat_with_tutor(
     result_id: UUID,
     message: UserMessage,
-    result: ValidResultDep,
-    chat_session_db: ChatSessionDBDep,
-    chat_message_db: ChatMessageDBDep,
+    user_id: UserUUIDDep,
     chat_agent: TutorChatAgentDep,
+    request_db: RequestDBDep,
 ) -> TutorChatOutput:
-    if not result.chat_session:
-        chat_session = chat_session_db.create(ChatSessionCreate(result_id=result_id))
-    else:
-        chat_session = result.chat_session
+    request_db.close()  # LLM을 기다리는 동안 커넥션을 붙잡지 않는다
+    try:
+        chat = await asyncio.to_thread(tutor_chat.open_chat, user_id, result_id)
+    except TutorChatError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
 
-    chat_message_db.create(
-        ChatMessageCreate(chat_id=chat_session.id, role="user", content=message.content)
-    )
-
-    history = chat_session.chat_messages
-    problem = result.user_answer.analysis_session.problem
-    user_answer = result.user_answer
-    context = AnalysisResultPublicWithProblemAnswer(
-        grammar_result=result.grammar_result,
-        criteria_scores=result.criteria_scores,
-        overall_comment=result.overall_comment,
-        problem=ProblemPublicWithRubrics.model_validate(problem),
-        user_answer=UserAnswerPublic.model_validate(user_answer),
-    )
-
-    ctx = context.model_dump_json()
+    question = ChatMessage(role="user", content=message.content)
     res = await chat_agent.run(
         TutorChatInput(
-            context_text=ctx,
-            history=history,
-            user_identifier=str(result.user_answer.analysis_session.user_id),
-            session_id=str(result.user_answer.analysis_session.id),
+            context_text=chat.context_text,
+            history=[*tutor_chat.answered_turns(chat.messages), question],
+            user_identifier=str(chat.user_id),
+            session_id=str(chat.session_id),
         )
     )
-
-    chat_message_db.create(
-        ChatMessageCreate(chat_id=chat_session.id, role="assistant", content=res.reply)
-    )
+    # 차단되거나 실패한 질문은 저장하지 않는다. 다음 질문 때 모델에 들어가면 안 된다.
+    if res.error is None and res.reply.strip():
+        await asyncio.to_thread(
+            tutor_chat.save_message, chat.chat_id, "user", message.content
+        )
+        await asyncio.to_thread(
+            tutor_chat.save_message, chat.chat_id, "assistant", res.reply
+        )
     return res
 
 
@@ -199,98 +182,70 @@ async def retrive_chat(
 async def chat_with_tutor_ws(
     websocket: WebSocket,
     result_id: UUID,
-    user_db: UserDBDep,
-    result_db: AnalysisResultDBDep,
-    chat_session_db: ChatSessionDBDep,
-    chat_message_db: ChatMessageDBDep,
     token: str = Query(...),
 ) -> None:
+    # DB 세션을 의존성으로 받지 않는다. 받으면 창이 열려 있는 내내 커넥션을 잡고 있다.
     await websocket.accept()
 
-    user_id = security.decode_access_token(token)
-    user = user_db.get(user_id) if user_id is not None else None
-    if user is None:
-        await websocket.send_json(
-            {"type": "error", "detail": "인증 토큰이 올바르지 않습니다."}
+    try:
+        chat = await asyncio.to_thread(
+            tutor_chat.open_chat, security.decode_access_token(token), result_id
         )
-        await websocket.close(code=4401)
+    except TutorChatError as exc:
+        await websocket.send_json({"type": "error", "detail": exc.detail})
+        await websocket.close(code=4000 + exc.status)
         return
-
-    result = result_db.get(result_id)
-    if result is None:
-        await websocket.send_json(
-            {"type": "error", "detail": "채점 결과를 찾을 수 없습니다."}
-        )
-        await websocket.close(code=4404)
-        return
-    if result.user_answer.analysis_session.user_id != user.id:
-        await websocket.send_json(
-            {"type": "error", "detail": "이 채점 결과에 접근할 권한이 없습니다."}
-        )
-        await websocket.close(code=4403)
-        return
-
-    if not result.chat_session:
-        chat_session = chat_session_db.create(ChatSessionCreate(result_id=result_id))
-    else:
-        chat_session = result.chat_session
-
-    problem = result.user_answer.analysis_session.problem
-    user_answer = result.user_answer
-    context = AnalysisResultPublicWithProblemAnswer(
-        grammar_result=result.grammar_result,
-        criteria_scores=result.criteria_scores,
-        overall_comment=result.overall_comment,
-        problem=ProblemPublicWithRubrics.model_validate(problem),
-        user_answer=UserAnswerPublic.model_validate(user_answer),
-    )
-    context_text = context.model_dump_json()
-    user_identifier = str(result.user_answer.analysis_session.user_id)
-    session_id = str(result.user_answer.analysis_session.id)
 
     # 대화가 진행되는 동안은 매 턴 DB를 다시 조회하지 않고, 이 메모리 상의 history에
     # 이어붙여 그래프 입력으로 재사용한다(WS 연결 시점에 검증한 result_id 기준 컨텍스트를
-    # 그대로 유지 — 대화 중 다른 식별자가 언급되어도 영향받지 않는다).
-    history: list[dict[str, str]] = [
-        {"role": message.role, "content": message.content}
-        for message in chat_session.chat_messages
-    ]
+    # 그대로 유지 — 대화 중 다른 식별자가 언급되어도 영향받지 않는다). 답변까지 끝난
+    # 턴만 넣으므로, 차단된 질문은 이후 턴에도 모델에 전달되지 않는다.
+    history = tutor_chat.answered_turns(chat.messages)
 
-    await websocket.send_json({"type": "ready", "history": history})
+    await websocket.send_json(
+        {"type": "ready", "history": [m.model_dump() for m in chat.messages]}
+    )
 
     try:
         while True:
             user_text = await websocket.receive_text()
             if not user_text.strip():
                 continue
+            question = ChatMessage(role="user", content=user_text)
             final_state: TutorChatState | None = None
+            question_saved = False
             try:
                 # 대화 한 턴이 AI 요청 1회로 미터링된다. 한도를 넘으면 진입 시
                 # 429(HTTPException)가 나서 사용자 메시지도 저장하지 않는다.
-                async with track_ai_request(user.id, "tutor_chat"):
-                    chat_message_db.create(
-                        ChatMessageCreate(
-                            chat_id=chat_session.id, role="user", content=user_text
-                        )
-                    )
-                    history.append({"role": "user", "content": user_text})
-
+                async with track_ai_request(chat.user_id, "tutor_chat"):
                     chat_input = TutorChatInput(
-                        context_text=context_text,
-                        history=history,
-                        user_identifier=user_identifier,
-                        session_id=session_id,
+                        context_text=chat.context_text,
+                        history=[*history, question],
+                        user_identifier=str(chat.user_id),
+                        session_id=str(chat.session_id),
                     )
                     # facade.stream_tutor_chat()이 그래프 실행을 Langfuse
                     # "tutor-chat-request" span으로 감싸므로 WS 라우트는 그래프 내부를
                     # 몰라도 된다. "chunk" = 텍스트 조각, "state" = 최종 state 스냅샷.
                     async for kind, payload in stream_tutor_chat(chat_input):
                         if kind == "chunk":
+                            if not question_saved:
+                                # 답변이 시작됐다 = 가드레일을 통과했다. 중간에 창을 닫아도
+                                # 질문이 남도록 첫 조각 때 저장한다.
+                                await asyncio.to_thread(
+                                    tutor_chat.save_message,
+                                    chat.chat_id,
+                                    "user",
+                                    user_text,
+                                )
+                                question_saved = True
                             await websocket.send_json(
                                 {"type": "chunk", "content": payload}
                             )
                         elif kind == "state" and isinstance(payload, TutorChatState):
                             final_state = payload
+            except WebSocketDisconnect:
+                raise
             except HTTPException as exc:
                 await websocket.send_json({"type": "error", "detail": exc.detail})
                 continue
@@ -308,6 +263,7 @@ async def chat_with_tutor_ws(
 
             if final_state.blocked:
                 # 가드레일 차단 — chat_responder가 아예 실행되지 않아 chunk도, LLM 호출도 없었다.
+                # 저장하지도, history에 넣지도 않는다.
                 await websocket.send_json(
                     {"type": "blocked", "reason": final_state.block_reason}
                 )
@@ -320,12 +276,11 @@ async def chat_with_tutor_ws(
                 continue
 
             reply = final_state.reply
-            chat_message_db.create(
-                ChatMessageCreate(
-                    chat_id=chat_session.id, role="assistant", content=reply
+            if reply.strip():
+                await asyncio.to_thread(
+                    tutor_chat.save_message, chat.chat_id, "assistant", reply
                 )
-            )
-            history.append({"role": "assistant", "content": reply})
+                history += [question, ChatMessage(role="assistant", content=reply)]
 
             await websocket.send_json({"type": "done"})
     except WebSocketDisconnect:

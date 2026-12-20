@@ -372,7 +372,11 @@ class ChatSessions(ChatSessionBase, TimeStampMixin, table=True):
     result_id: UUID = Field(foreign_key="analysis_results.id")
 
     analysis_result: AnalysisResults = Relationship(back_populates="chat_session")
-    chat_messages: list["ChatMessages"] = Relationship(back_populates="chat_session")
+    # 순서를 지정하지 않으면 Postgres는 저장한 순서대로 돌려준다는 보장이 없다.
+    chat_messages: list["ChatMessages"] = Relationship(
+        back_populates="chat_session",
+        sa_relationship_kwargs={"order_by": "ChatMessages.created_at"},
+    )
 
 
 """
