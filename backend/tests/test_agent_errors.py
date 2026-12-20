@@ -1,9 +1,11 @@
 """AI 차단·실패가 500 대신 알맞은 응답으로 나가는지, 세션 입력 검증이 되는지."""
 
 import importlib
+import traceback
 from uuid import uuid4
 
 import pytest
+from agent.integrations import spelling
 from agent.nodes.guardrails import GuardrailResult
 from test_grading_stream import _auth
 
@@ -103,3 +105,21 @@ def test_answer_names(client, token):
         "user_answers"
     ]
     assert [answer["name"] for answer in answers] == ["2회차", "3회차"]
+
+
+def test_spelling_error_hides_the_api_key(monkeypatch):
+    key = "koba-SECRET-KEY"
+    monkeypatch.setenv("BAREUN_API_KEY", key)
+
+    class Corrector:
+        def __init__(self, *_args, **_kwargs):
+            raise PermissionError(f"인증 실패\n> APIKEY: {key}")
+
+    monkeypatch.setattr(spelling, "Corrector", Corrector, raising=False)
+    monkeypatch.setattr("bareunpy.Corrector", Corrector)
+    with pytest.raises(spelling.SpellingIntegrationError) as caught:
+        spelling.check_spelling("답안")
+
+    logged = "".join(traceback.format_exception(caught.value))
+    assert "인증 실패" in logged
+    assert key not in logged

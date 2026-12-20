@@ -164,7 +164,13 @@ def check_spelling(text: str) -> GrammarResult:
     except SpellingIntegrationError:
         raise
     except Exception as exc:
-        raise SpellingIntegrationError(f"bareun.ai 호출 실패: {exc}") from exc
+        # bareunpy는 인증 오류 문구에 API 키를 그대로 넣는다. 원래 예외를 이어 붙이면
+        # 로그와 Langfuse에 키가 남으므로, 키가 있으면 가리고 연결도 끊는다.
+        api_key = (os.getenv("BAREUN_API_KEY") or "").strip()
+        message = f"bareun.ai 호출 실패: {exc}"
+        if api_key and api_key in message:
+            raise SpellingIntegrationError(message.replace(api_key, "***")) from None
+        raise SpellingIntegrationError(message) from exc
 
 
 def derive_corrections(result: GrammarResult) -> list[Correction]:
