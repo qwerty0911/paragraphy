@@ -92,6 +92,8 @@ def _create_chat_model(
         model_provider="openai",
         api_key=settings.ai_cloud_api_key,
         base_url=settings.ai_cloud_base_url,
+        # 지정하지 않으면 응답 없는 서버를 끝없이 기다린다.
+        timeout=settings.ai_cloud_timeout_seconds,
         **kwargs,
     )
 

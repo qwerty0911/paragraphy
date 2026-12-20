@@ -25,6 +25,7 @@ from shared.schema.grammar import (
     RevisionCategory,
 )
 
+from agent.config import settings
 from agent.retry import call_with_retry
 
 
@@ -42,7 +43,7 @@ class SpellingIntegrationError(RuntimeError):
     """bareun.ai 호출 또는 응답 변환 실패."""
 
 
-def _empty_result(text: str) -> GrammarResult:
+def _empty_result(text: str, *, failed: bool = False) -> GrammarResult:
     return GrammarResult(
         origin=text,
         revised=text,
@@ -52,7 +53,18 @@ def _empty_result(text: str) -> GrammarResult:
         helps={},
         language="ko",
         tokens_count=0,
+        failed=failed,
     )
+
+
+def failed_result(text: str) -> GrammarResult:
+    """검사하지 못했을 때의 결과. "고칠 곳 없음"과 구분되도록 ``failed``를 세운다."""
+    return _empty_result(text, failed=True)
+
+
+def is_configured() -> bool:
+    """API 키가 있는지. 없으면 검사는 항상 실패한다(일시 장애가 아니다)."""
+    return bool(os.getenv("BAREUN_API_KEY"))
 
 
 @lru_cache(maxsize=1)
@@ -69,11 +81,15 @@ def _get_corrector() -> Any:
         raise SpellingIntegrationError(
             "BAREUN_API_KEY가 설정되지 않았습니다. .env를 확인하세요."
         )
-    return bareunpy.Corrector(
+    corrector = bareunpy.Corrector(
         apikey=api_key,
         host=os.getenv("BAREUN_HOST", "api.bareun.ai"),
         port=int(os.getenv("BAREUN_PORT", "443")),
     )
+    # bareunpy(2.1)는 타임아웃을 받지 않아서, 내부 RPC 클라이언트의 기본값을 직접 바꾼다.
+    # 이름이 바뀌면 조용히 무시되므로 test_timeouts.py가 실제로 끊기는지 확인한다.
+    corrector.client.stub._timeout_ms = round(settings.bareun_timeout_seconds * 1000)
+    return corrector
 
 
 # bareun.ai가 붙이는 신뢰도 점수 기준. 점수가 낮은 후보는 "되으로써"처럼 문법적으로
@@ -159,7 +175,13 @@ def check_spelling(text: str) -> GrammarResult:
     except SpellingIntegrationError:
         raise
     except Exception as exc:
-        raise SpellingIntegrationError(f"bareun.ai 호출 실패: {exc}") from exc
+        # bareunpy는 인증 오류 문구에 API 키를 그대로 넣는다. 원래 예외를 이어 붙이면
+        # 로그와 Langfuse에 키가 남으므로, 키가 있으면 가리고 연결도 끊는다.
+        api_key = (os.getenv("BAREUN_API_KEY") or "").strip()
+        message = f"bareun.ai 호출 실패: {exc}"
+        if api_key and api_key in message:
+            raise SpellingIntegrationError(message.replace(api_key, "***")) from None
+        raise SpellingIntegrationError(message) from exc
 
 
 def derive_corrections(result: GrammarResult) -> list[Correction]:

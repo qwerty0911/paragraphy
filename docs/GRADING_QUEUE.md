@@ -98,11 +98,15 @@ sequenceDiagram
 
 - **최소 한 번 처리(at-least-once)**: 워커는 결과를 저장한 뒤에 `XACK`한다. ack 전에 워커가 죽으면
   작업은 그룹의 pending 목록에 남고, 다른 워커가 `GRADING_CLAIM_IDLE_MS`(기본 5분)가 지난 뒤
-  `XAUTOCLAIM`으로 가져간다. 같은 답안의 결과 행은 덮어쓰므로 두 번 처리돼도 중복되지 않는다.
+  `XAUTOCLAIM`으로 가져간다. 같은 답안의 결과 행은 덮어쓰고 `answer_id`에 유니크 제약이 있어, 두 번
+  처리되거나 동시에 저장돼도 중복되지 않는다.
 - **독이 든 작업(poison message)**: 시도 횟수가 `GRADING_MAX_ATTEMPTS`(기본 3)를 넘으면 `error` 이벤트로
   끝내고 `dead` 스트림으로 옮긴다. 같은 작업이 워커를 계속 죽이는 일을 끊는다.
 - **LLM 오류**: 일시 오류는 그래프 안에서 이미 재시도한다(`agent.retry`). 여기까지 올라온 예외는 다시 해도
   같을 가능성이 높아 재시도하지 않고 `error`로 끝낸다.
+- **멈춘 호출**: LLM 호출은 60초(`AI_CLOUD_TIMEOUT_SECONDS`), 맞춤법 검사는 20초(`BAREUN_TIMEOUT_SECONDS`) 동안
+  응답이 없으면 끊고 재시도한다. 재시도까지 합쳐 작업 하나가 `GRADING_JOB_TIMEOUT_SECONDS`(기본 4분)를 넘으면
+  `error`로 끝낸다. `GRADING_CLAIM_IDLE_MS`보다 길게 잡으면 아직 도는 작업을 다른 워커가 가져가 두 번 채점한다.
 - **그레이스풀 종료**: 워커는 SIGTERM을 받으면 새 작업을 받지 않고 진행 중인 채점을 마친 뒤 끝난다
   (`stop_grace_period: 90s`). Redis는 AOF(`--appendonly yes`)라 재시작해도 대기 작업이 남는다.
 - **재접속**: 이벤트는 스트림에 쌓여 있으니 브라우저가 끊겼다 다시 붙으면 `Last-Event-ID` 다음부터 받는다.
@@ -142,6 +146,7 @@ docker compose exec redis redis-cli XRANGE paragraphy:grading:dead - +    # 실�
 | `GRADING_WORKER_CONCURRENCY` | 2 | 워커 하나가 동시에 처리하는 작업 수 |
 | `GRADING_MAX_ATTEMPTS` | 3 | 넘으면 dead letter |
 | `GRADING_CLAIM_IDLE_MS` | 300000 | ack 안 된 작업을 다른 워커가 회수하기까지 대기 |
+| `GRADING_JOB_TIMEOUT_SECONDS` | 240 | 채점 한 건의 제한 시간. `GRADING_CLAIM_IDLE_MS`보다 짧게 |
 | `GRADING_WORKER_IN_API` | false | Redis를 쓰면서 API 안에서도 워커를 돌릴지 |
 
 ## Kafka로 바꾼다면

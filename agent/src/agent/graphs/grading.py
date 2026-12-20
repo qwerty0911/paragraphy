@@ -19,6 +19,7 @@ from agent.integrations.prompts import get_prompt
 from agent.integrations.spelling import (
     SpellingIntegrationError,
     check_spelling,
+    failed_result,
 )
 from agent.model import get_structured_model
 from agent.nodes import guardrails
@@ -156,6 +157,7 @@ def grammar_agent_node(state: GradingState) -> dict[str, object]:
     except SpellingIntegrationError as exc:
         logger.exception("Grammar integration failed")
         return {
+            "grammar_result": failed_result(essay_text),
             "revised_text": essay_text,
             "grammar_error": str(exc),
         }

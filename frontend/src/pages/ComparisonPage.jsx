@@ -10,20 +10,20 @@ import {
   COMPARISON_LABEL_MAX_WIDTH,
   COMPARISON_LABEL_MIN_WIDTH,
 } from '../utils/comparisonData';
+import SessionLoading from '../components/SessionLoading';
+import { useCurrentSession } from '../hooks/useCurrentSession';
 
 export default function ComparisonPage({ user, session, onLoad }) {
   const { sessionId } = useParams();
   const navigate = useNavigate();
-  const isCurrentSession = String(session?.id) === sessionId;
+  const { isCurrentSession, loadError, loadCurrentSession } = useCurrentSession({
+    user,
+    session,
+    sessionId,
+    onLoad,
+  });
   const comparisonScrollRef = useRef(null);
   const [comparisonAvailableWidth, setComparisonAvailableWidth] = useState(0);
-  const loadAttemptRef = useRef(null);
-  const loadKey = user ? `${user.identifier}:${sessionId}` : null;
-  useEffect(() => {
-    if (!user || isCurrentSession || loadAttemptRef.current === loadKey) return;
-    loadAttemptRef.current = loadKey;
-    onLoad(sessionId).catch(() => {});
-  }, [user, sessionId, isCurrentSession, onLoad, loadKey]);
   useEffect(() => {
     const element = comparisonScrollRef.current;
     if (!element) return undefined;
@@ -42,7 +42,7 @@ export default function ComparisonPage({ user, session, onLoad }) {
     observer.observe(element);
     return () => observer.disconnect();
   }, [sessionId, isCurrentSession]);
-  if (!isCurrentSession) return <div className="panel-empty">세션을 불러오는 중입니다.</div>;
+  if (!isCurrentSession) return <SessionLoading error={loadError} onRetry={loadCurrentSession} />;
 
   const resultCount = session.results.length;
   const totalDelta = resultCount > 1 ? session.results.at(-1).score - session.results[0].score : 0;

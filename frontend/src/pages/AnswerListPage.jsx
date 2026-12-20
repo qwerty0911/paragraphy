@@ -1,21 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import EmptyState from '../components/EmptyState';
 import { formatWrittenAt } from '../utils/formatters';
+import SessionLoading from '../components/SessionLoading';
+import { useCurrentSession } from '../hooks/useCurrentSession';
 
 export default function AnswerListPage({ user, session, onLoad, onDelete }) {
   const { sessionId } = useParams();
   const navigate = useNavigate();
-  const isCurrentSession = String(session?.id) === sessionId;
+  const { isCurrentSession, loadError, loadCurrentSession } = useCurrentSession({
+    user,
+    session,
+    sessionId,
+    onLoad,
+  });
   const [deletingId, setDeletingId] = useState(null);
-  const loadAttemptRef = useRef(null);
-  const loadKey = user ? `${user.identifier}:${sessionId}` : null;
-  useEffect(() => {
-    if (!user || isCurrentSession || loadAttemptRef.current === loadKey) return;
-    loadAttemptRef.current = loadKey;
-    onLoad(sessionId).catch(() => {});
-  }, [user, sessionId, isCurrentSession, onLoad, loadKey]);
-  if (!isCurrentSession) return <div className="panel-empty">세션을 불러오는 중입니다.</div>;
+  if (!isCurrentSession) return <SessionLoading error={loadError} onRetry={loadCurrentSession} />;
 
   const removeAnswer = async (answerId) => {
     if (!window.confirm('이 답안을 삭제할까요? 채점 결과와 대화 기록도 함께 삭제됩니다.')) return;
@@ -39,7 +39,13 @@ export default function AnswerListPage({ user, session, onLoad, onDelete }) {
             {session.problem.source} · 지금까지 작성한 답안 {session.answers.length}개
           </p>
         </div>
-        <button className="primary-btn" onClick={() => navigate(`/sessions/${sessionId}`)}>
+        <button
+          className="primary-btn"
+          onClick={() =>
+            // 마지막 답안이 쓰다 만 초안이면 이어 쓰고, 이미 채점했으면 새 회차를 시작한다.
+            navigate(`/sessions/${sessionId}`, { state: { startNew: session.answerSubmitted } })
+          }
+        >
           이어서 답안 작성
         </button>
       </header>

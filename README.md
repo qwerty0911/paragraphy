@@ -119,7 +119,7 @@ flowchart LR
 ### 데이터베이스: SQLite → PostgreSQL(Supabase) + Alembic
 
 - **문제**: 컨테이너 안 SQLite 파일 하나에 데이터가 있어 배포·백업에 불리했고, 스키마 변경 이력이 없었습니다.
-- **해결**: `DATABASE_URL` 하나로 SQLite / 로컬 Postgres / Supabase를 전환합니다. **Alembic**으로 스키마를 관리하고 서버 시작 시 `upgrade head`를 자동 실행합니다. 기본 논술 문제는 `essay_problems/`에서 **멱등 시드**(없을 때만 삽입)해 DB를 초기화해도 중복 없이 항상 들어갑니다. 기존 데이터는 일회성 이전 스크립트(`--dry-run` 지원)로 옮겼습니다.
+- **해결**: `DATABASE_URL` 하나로 SQLite / 로컬 Postgres / Supabase를 전환합니다. **Alembic**으로 스키마를 관리하고 서버 시작 시 `upgrade head`를 자동 실행합니다. 기본 논술 문제는 `essay_problems/`(저작권 때문에 저장소에는 없음)에서 **멱등 시드**(없을 때만 삽입)해 DB를 초기화해도 중복 없이 항상 들어갑니다. 기존 데이터는 일회성 이전 스크립트(`--dry-run` 지원)로 옮겼습니다.
 
 ### LLM 안정성
 
