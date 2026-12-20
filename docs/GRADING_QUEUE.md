@@ -98,7 +98,8 @@ sequenceDiagram
 
 - **최소 한 번 처리(at-least-once)**: 워커는 결과를 저장한 뒤에 `XACK`한다. ack 전에 워커가 죽으면
   작업은 그룹의 pending 목록에 남고, 다른 워커가 `GRADING_CLAIM_IDLE_MS`(기본 5분)가 지난 뒤
-  `XAUTOCLAIM`으로 가져간다. 같은 답안의 결과 행은 덮어쓰므로 두 번 처리돼도 중복되지 않는다.
+  `XAUTOCLAIM`으로 가져간다. 같은 답안의 결과 행은 덮어쓰고 `answer_id`에 유니크 제약이 있어, 두 번
+  처리되거나 동시에 저장돼도 중복되지 않는다.
 - **독이 든 작업(poison message)**: 시도 횟수가 `GRADING_MAX_ATTEMPTS`(기본 3)를 넘으면 `error` 이벤트로
   끝내고 `dead` 스트림으로 옮긴다. 같은 작업이 워커를 계속 죽이는 일을 끊는다.
 - **LLM 오류**: 일시 오류는 그래프 안에서 이미 재시도한다(`agent.retry`). 여기까지 올라온 예외는 다시 해도

@@ -333,6 +333,7 @@ ANALYSIS_RESULTS {
     json criteria_scores
     text overall_comment
 
+    UNIQUE (answer_id)
     datetime created_at
 }
 """
@@ -340,6 +341,8 @@ ANALYSIS_RESULTS {
 
 class AnalysisResults(AnalysisResultBase, TimeStampMixin, table=True):
     __tablename__ = "analysis_results"  # type: ignore
+    # 답안 하나에 결과 하나. 같은 답안을 동시에 채점해도 행이 둘 생기지 않는다.
+    __table_args__ = (UniqueConstraint("answer_id", name="uq_analysis_results_answer"),)
     grammar_result: GrammarResult = Field(sa_column=Column(PydanticJSON(GrammarResult)))
     criteria_scores: list[CriteriaScore] = Field(
         sa_column=Column(PydanticJSON(list[CriteriaScore]))
@@ -357,6 +360,7 @@ class AnalysisResults(AnalysisResultBase, TimeStampMixin, table=True):
 CHAT_SESSIONS {
     uuid id PK
     uuid result_id FK
+    UNIQUE (result_id)
     datetime created_at
 }
 """
@@ -368,6 +372,7 @@ class ChatSessionBase(SQLModel):
 
 class ChatSessions(ChatSessionBase, TimeStampMixin, table=True):
     __tablename__ = "chat_sessions"  # type: ignore
+    __table_args__ = (UniqueConstraint("result_id", name="uq_chat_sessions_result"),)
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     result_id: UUID = Field(foreign_key="analysis_results.id")
 
