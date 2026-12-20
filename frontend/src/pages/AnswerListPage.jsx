@@ -39,7 +39,13 @@ export default function AnswerListPage({ user, session, onLoad, onDelete }) {
             {session.problem.source} · 지금까지 작성한 답안 {session.answers.length}개
           </p>
         </div>
-        <button className="primary-btn" onClick={() => navigate(`/sessions/${sessionId}`)}>
+        <button
+          className="primary-btn"
+          onClick={() =>
+            // 마지막 답안이 쓰다 만 초안이면 이어 쓰고, 이미 채점했으면 새 회차를 시작한다.
+            navigate(`/sessions/${sessionId}`, { state: { startNew: session.answerSubmitted } })
+          }
+        >
           이어서 답안 작성
         </button>
       </header>
