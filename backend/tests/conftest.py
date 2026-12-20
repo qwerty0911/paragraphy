@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-REPO_ROOT = BACKEND_DIR.parent
 
 # backend 모듈은 import 시점에 DB 엔진을 만들므로, 어떤 테스트 모듈보다 먼저
 # 임시 SQLite 경로를 환경변수로 지정한다.
@@ -15,7 +14,8 @@ _DB_DIR = Path(tempfile.mkdtemp(prefix="paragraphy-test-"))
 os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL") or (
     f"sqlite:///{_DB_DIR / 'test.db'}"
 )
-os.environ.setdefault("PROBLEM_PATH", str(REPO_ROOT / "essay_problems"))
+# 기출문제 원본은 저장소에 없으므로 테스트용으로 직접 쓴 문제를 시드한다.
+os.environ["PROBLEM_PATH"] = str(Path(__file__).parent / "fixtures" / "essay_problems")
 # 개발용 .env가 테스트에 섞이면 결과가 달라지고, 테스트가 실제 외부 서비스로 나갈 수 있다.
 # load_dotenv는 이미 있는 환경변수를 덮어쓰지 않으므로 빈 값으로 먼저 채워 막는다.
 for _name in (

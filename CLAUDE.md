@@ -14,7 +14,7 @@ uv 워크스페이스(Python 3.14) + Vite/React 프론트엔드.
 | `agent/` | LangGraph 에이전트 (채점·루브릭·튜터·추천·주간 리포트). 자세한 건 `agent/README.md` |
 | `shared/` | backend ↔ agent 공용 입출력 계약 (`shared.schema`, `shared.protocol`) |
 | `frontend/` | Vite + React (react-router, recharts). API 호출은 `src/api/client.js`, 테마는 `src/styles/theme.css` |
-| `essay_problems/` | 기본 논술 문제·채점기준 원본 (서버 시작 시 DB로 시드) |
+| `essay_problems/` | 기본 논술 문제·채점기준 원본 (서버 시작 시 DB로 시드). 저작권 때문에 **커밋하지 않고** 로컬·서버에만 둔다 |
 | `docs/` | `DATABASE.md`, `OAUTH.md`, `DEMO.md`, `DEPLOY_PI.md`(라즈베리파이 배포, `docker-compose.prod.yml`) |
 
 ## 실행
@@ -65,7 +65,7 @@ cd frontend && npm ci && npm run build
 - 커밋 메시지: Conventional Commits 형식 + 한국어 설명. 예) `feat(ui): 모바일 사이드바 메뉴 토글 추가`, `fix(email): 465(SSL) 포트 지원`
   - 타입: feat, fix, refactor, chore, docs, test / 스코프 예: auth, db, ui, report, email, agent
 - **비밀 파일 커밋 금지**: `backend/.env`, `agent/.env`, `frontend/.env` 등. 새 환경변수는 해당 `.env.example`에 자리표시자로만 추가한다.
-- `설계문서/`, `논술문서 텍스트/`는 저장소에서 제외한다 (`.gitignore`). `db/`(옛 SQLite), `agent/chroma_data/`도 커밋하지 않는다.
+- `essay_problems/`, `설계문서/`, `논술문서 텍스트/`는 저장소에서 제외한다 (`.gitignore`). `db/`(옛 SQLite), `agent/chroma_data/`도 커밋하지 않는다.
 
 ## UI 작업
 
