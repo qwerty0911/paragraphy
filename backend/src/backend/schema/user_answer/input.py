@@ -12,13 +12,13 @@ class UserAnswerCreate(UserAnswerBase):
 class UpdateUserAnswerRequest(BaseModel):
     user_answer: str
     status: Status
-    name: str | None = None
+    name: str | None = Field(default=None, max_length=50)
 
 
 class InsertUserAnswerRequest(BaseModel):
     user_answer: str
     status: Status
-    name: str | None = None
+    name: str | None = Field(default=None, max_length=50)
 
 
 class RenameUserAnswerRequest(BaseModel):
