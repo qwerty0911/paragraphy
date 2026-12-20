@@ -51,6 +51,7 @@ export default function ResultPanel({
           ) : (
             <ProofList
               errors={result.errors}
+              failed={result.grammarFailed}
               selectedIndex={selectedCorrectionIndex}
               onSelect={onSelectCorrection}
             />

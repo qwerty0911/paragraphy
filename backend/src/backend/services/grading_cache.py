@@ -26,11 +26,14 @@ from typing import Protocol
 
 from agent.config import settings
 from agent.integrations.prompts import GRADING_AGENT_PROMPT, PROMPT_TEMPLATES
+from agent.integrations.spelling import is_configured as spelling_configured
 from shared.schema.analysis import AnalysisRequest, AnalysisResult
 
 logger = logging.getLogger(__name__)
 
 PREFIX = "paragraphy:grading:cache"
+# 저장된 결과를 못 쓰게 됐을 때 올린다. 2: 맞춤법 검사에 실패한 결과가 섞여 있던 1을 버린다.
+VERSION = 2
 
 
 def ttl_seconds() -> int:
@@ -43,6 +46,7 @@ def ttl_seconds() -> int:
 def cache_key(request: AnalysisRequest) -> str:
     problem = request.problem
     payload = {
+        "version": VERSION,
         "problem": problem.content,
         "model_answer": problem.model_answer,
         "rubrics": [(r.criteria, r.description) for r in problem.rubrics],
@@ -50,9 +54,19 @@ def cache_key(request: AnalysisRequest) -> str:
         "model": settings.ai_cloud_model,
         "replicas": settings.ai_cloud_grading_replicas,
         "prompt": PROMPT_TEMPLATES[GRADING_AGENT_PROMPT],
+        "spelling": spelling_configured(),
     }
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
     return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def is_cacheable(result: AnalysisResult) -> bool:
+    """맞춤법 검사가 장애로 빠진 결과는 캐시하지 않는다.
+
+    캐시하면 검사 서버가 복구된 뒤에도 같은 답안에 계속 빈 결과가 나온다. 검사를 아예 설정하지
+    않은 환경(부하 테스트 등)에서는 다시 채점해도 같으므로 캐시한다.
+    """
+    return not (result.grammar_result.failed and spelling_configured())
 
 
 class GradingCache(Protocol):

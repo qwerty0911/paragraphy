@@ -123,6 +123,12 @@ function deriveCorrections(grammarResult) {
   return sentenceCorrections;
 }
 
+// 맞춤법 검사 서버 장애로 검사하지 못한 결과. failed 필드가 생기기 전에 저장된 결과는
+// 검사한 원문(origin)이 비어 있는 것으로 구분한다.
+export function isGrammarFailed(grammarResult) {
+  return Boolean(grammarResult?.failed) || grammarResult?.origin === '';
+}
+
 function toResult(result, answerMeta) {
   const scores = (result.criteria_scores ?? []).map((item) => ({
     label: item.criterion,
@@ -145,6 +151,7 @@ function toResult(result, answerMeta) {
     commentary: result.overall_comment ?? '',
     scores,
     errors: corrections,
+    grammarFailed: isGrammarFailed(result.grammar_result),
   };
 }
 

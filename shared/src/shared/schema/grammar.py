@@ -79,3 +79,5 @@ class GrammarResult(BaseModel):
 
     language: str
     tokens_count: int
+    # 검사 서버 장애로 검사하지 못했다. 이때 빈 교정 목록은 "고칠 곳 없음"이 아니다.
+    failed: bool = False

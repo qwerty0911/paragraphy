@@ -43,7 +43,7 @@ class SpellingIntegrationError(RuntimeError):
     """bareun.ai 호출 또는 응답 변환 실패."""
 
 
-def _empty_result(text: str) -> GrammarResult:
+def _empty_result(text: str, *, failed: bool = False) -> GrammarResult:
     return GrammarResult(
         origin=text,
         revised=text,
@@ -53,7 +53,18 @@ def _empty_result(text: str) -> GrammarResult:
         helps={},
         language="ko",
         tokens_count=0,
+        failed=failed,
     )
+
+
+def failed_result(text: str) -> GrammarResult:
+    """검사하지 못했을 때의 결과. "고칠 곳 없음"과 구분되도록 ``failed``를 세운다."""
+    return _empty_result(text, failed=True)
+
+
+def is_configured() -> bool:
+    """API 키가 있는지. 없으면 검사는 항상 실패한다(일시 장애가 아니다)."""
+    return bool(os.getenv("BAREUN_API_KEY"))
 
 
 @lru_cache(maxsize=1)

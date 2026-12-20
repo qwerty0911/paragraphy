@@ -91,6 +91,49 @@ def test_grading_graph_streams_progress_in_order(monkeypatch):
     assert result.criteria_scores[0].score == 4
 
 
+def test_spelling_failure_is_reported_in_result(monkeypatch):
+    """맞춤법 서버가 죽어도 채점은 끝나고, 검사하지 못했다는 표시가 결과에 남는다."""
+    from agent import facade
+    from agent.graphs import grading
+    from agent.integrations.spelling import SpellingIntegrationError
+    from agent.nodes.guardrails import GuardrailResult
+    from agent.schemas.grading import GradingOutput
+
+    def broken(_text):
+        raise SpellingIntegrationError("서버에 연결할 수 없습니다. APIKEY: koba-secret")
+
+    class FakeModel:
+        async def ainvoke(self, _messages, **_kwargs):
+            return GradingOutput(criteria_scores=SCORES, overall_comment="좋아요")
+
+    safe = GuardrailResult(False, "safe", "")
+    monkeypatch.setattr(grading.guardrails, "check_input_safety", lambda _: safe)
+    monkeypatch.setattr(grading.guardrails, "check_direct_writing", lambda _: safe)
+    monkeypatch.setattr(grading, "check_spelling", broken)
+    monkeypatch.setattr(grading, "_build_prompt", lambda _: "prompt")
+    monkeypatch.setattr(grading, "get_structured_model", lambda *_a, **_k: FakeModel())
+
+    request = AnalysisRequest(
+        user_answer="답안",
+        problem={
+            "title": "문제",
+            "content": "내용",
+            "rubrics": [{"criteria": "논리성", "description": "근거"}],
+        },
+    )
+
+    async def collect():
+        return [event async for event in facade.stream_grading(request)]
+
+    events = asyncio.run(collect())
+    [grammar] = [payload for kind, payload in events if kind == "grammar"]
+    result = events[-1][1]
+    assert grammar.failed and result.grammar_result.failed
+    assert result.criteria_scores[0].score == 4
+    # 예외 문구에는 API 키가 들어 있을 수 있어 사용자에게 나가면 안 된다.
+    assert "koba" not in result.model_dump_json()
+
+
 async def fake_stream(_request):
     """LLM을 한 번 부르고 진행 이벤트를 흘리는 가짜 채점."""
     model = FakeMessagesListChatModel(

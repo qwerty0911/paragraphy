@@ -30,7 +30,7 @@ from shared.schema.analysis import AnalysisRequest, AnalysisResult
 
 from backend.services import ai_usage
 from backend.services.grading import load_grading_request, save_grading_new_session
-from backend.services.grading_cache import cache_key, get_cache
+from backend.services.grading_cache import cache_key, get_cache, is_cacheable
 from backend.services.grading_queue import Delivery, GradingQueue
 
 logger = logging.getLogger(__name__)
@@ -101,7 +101,7 @@ async def process(queue: GradingQueue, delivery: Delivery) -> None:
                     raise TimeoutError(
                         "응답이 너무 오래 걸려 멈췄어요. 잠시 후 다시 시도해 주세요."
                     ) from exc
-                if result is not None:
+                if result is not None and is_cacheable(result):
                     try:
                         await cache.set(key, result)
                     except Exception:
