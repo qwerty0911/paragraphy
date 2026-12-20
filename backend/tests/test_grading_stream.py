@@ -60,7 +60,7 @@ def test_grading_graph_streams_progress_in_order(monkeypatch):
     monkeypatch.setattr(grading, "_build_prompt", lambda _: "prompt")
 
     class FakeModel:
-        async def ainvoke(self, _messages):
+        async def ainvoke(self, _messages, **_kwargs):
             return GradingOutput(criteria_scores=SCORES, overall_comment="좋아요")
 
     monkeypatch.setattr(grading, "get_structured_model", lambda *_a, **_k: FakeModel())
