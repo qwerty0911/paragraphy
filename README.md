@@ -7,7 +7,7 @@
 
 <!-- TODO(스크린샷): 대표 화면(채점 결과 화면 추천)을 docs/images/main.png 로 저장하세요. -->
 <p align="center">
-  <img src="docs/images/main.png" alt="Paragraphy 채점 결과 화면" width="860">
+  <img src="docs/images/grading.gif" alt="Paragraphy 채점 결과 화면" width="860">
 </p>
 
 | 항목 | 내용 |
