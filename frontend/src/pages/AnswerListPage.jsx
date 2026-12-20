@@ -1,21 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import EmptyState from '../components/EmptyState';
 import { formatWrittenAt } from '../utils/formatters';
+import SessionLoading from '../components/SessionLoading';
+import { useCurrentSession } from '../hooks/useCurrentSession';
 
 export default function AnswerListPage({ user, session, onLoad, onDelete }) {
   const { sessionId } = useParams();
   const navigate = useNavigate();
-  const isCurrentSession = String(session?.id) === sessionId;
+  const { isCurrentSession, loadError, loadCurrentSession } = useCurrentSession({
+    user,
+    session,
+    sessionId,
+    onLoad,
+  });
   const [deletingId, setDeletingId] = useState(null);
-  const loadAttemptRef = useRef(null);
-  const loadKey = user ? `${user.identifier}:${sessionId}` : null;
-  useEffect(() => {
-    if (!user || isCurrentSession || loadAttemptRef.current === loadKey) return;
-    loadAttemptRef.current = loadKey;
-    onLoad(sessionId).catch(() => {});
-  }, [user, sessionId, isCurrentSession, onLoad, loadKey]);
-  if (!isCurrentSession) return <div className="panel-empty">세션을 불러오는 중입니다.</div>;
+  if (!isCurrentSession) return <SessionLoading error={loadError} onRetry={loadCurrentSession} />;
 
   const removeAnswer = async (answerId) => {
     if (!window.confirm('이 답안을 삭제할까요? 채점 결과와 대화 기록도 함께 삭제됩니다.')) return;

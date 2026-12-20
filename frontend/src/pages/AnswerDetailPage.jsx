@@ -1,23 +1,23 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Workbench from '../components/Workbench';
+import SessionLoading from '../components/SessionLoading';
+import { useCurrentSession } from '../hooks/useCurrentSession';
 
 export default function AnswerDetailPage({ user, session, onLoad, onSave, onGrade }) {
   const { sessionId, answerId } = useParams();
   const navigate = useNavigate();
-  const isCurrentSession = String(session?.id) === sessionId;
-  const loadAttemptRef = useRef(null);
-  const loadKey = user ? `${user.identifier}:${sessionId}` : null;
+  const { isCurrentSession, loadError, loadCurrentSession } = useCurrentSession({
+    user,
+    session,
+    sessionId,
+    onLoad,
+  });
   const [isEditing, setIsEditing] = useState(false);
-  useEffect(() => {
-    if (!user || isCurrentSession || loadAttemptRef.current === loadKey) return;
-    loadAttemptRef.current = loadKey;
-    onLoad(sessionId).catch(() => {});
-  }, [user, sessionId, isCurrentSession, onLoad, loadKey]);
   useEffect(() => {
     setIsEditing(false);
   }, [answerId]);
-  if (!isCurrentSession) return <div className="panel-empty">세션을 불러오는 중입니다.</div>;
+  if (!isCurrentSession) return <SessionLoading error={loadError} onRetry={loadCurrentSession} />;
 
   const answer = session.answers.find((item) => item.id === answerId);
   if (!answer) return <div className="panel-empty">해당 답안을 찾을 수 없습니다.</div>;
