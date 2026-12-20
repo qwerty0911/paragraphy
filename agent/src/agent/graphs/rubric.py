@@ -32,7 +32,10 @@ def guardrail_input_node(state: RubricState) -> dict[str, object]:
     )
     result = guardrails.check_input_safety(text)
     if result.flagged:
-        return {"error": f"입력 검증에서 차단됨 ({result.category}): {result.reason}"}
+        return {
+            "error": f"입력 검증에서 차단됨 ({result.category}): {result.reason}",
+            "blocked": True,
+        }
     return {}
 
 

@@ -122,6 +122,15 @@ async def generate_problem_from_report(
             detail="맞춤 문제 생성에 실패했습니다.",
         )
 
+    # 채점 기준까지 만든 뒤에 저장한다. 먼저 저장하면 기준 생성이 실패했을 때 채점할 수
+    # 없는 문제가 목록에 남는다.
+    rubrics = await rubric_agent.run(
+        RubricGenerationRequest(
+            content=generated.generated.content,
+            model_answer=None,
+            user_identifier=str(user_id),
+        )
+    )
     problem = problem_db.create(
         ProblemCreate(
             user_id=user_id,
@@ -130,13 +139,6 @@ async def generate_problem_from_report(
             title=generated.generated.title,
             content=generated.generated.content,
             model_answer=None,
-        )
-    )
-    rubrics = await rubric_agent.run(
-        RubricGenerationRequest(
-            content=problem.content,
-            model_answer=None,
-            user_identifier=str(user_id),
         )
     )
     for rubric in rubrics.rubrics:

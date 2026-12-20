@@ -13,3 +13,5 @@ class RecommendState(BaseModel):
     request: RecommendRequest
     result: RecommendResult | None = None
     error: str | None = None
+    # error가 생성 실패가 아니라 입력 가드레일 차단인지
+    blocked: bool = False
