@@ -23,6 +23,20 @@ logger = logging.getLogger(__name__)
 BACKEND_DIR = Path(__file__).resolve().parents[3]
 ALEMBIC_INI = BACKEND_DIR / "alembic.ini"
 BASELINE_REVISION = "0001"
+# 0001이 만드는 테이블. 이후 리비전이 만드는 테이블은 여기에 넣지 않는다.
+BASELINE_TABLES = (
+    "users",
+    "oauth_accounts",
+    "user_skill_reports",
+    "coach_messages",
+    "problems",
+    "analysis_sessions",
+    "rubrics",
+    "user_answers",
+    "analysis_results",
+    "chat_sessions",
+    "chat_messages",
+)
 
 
 def _alembic_config(connection: Connection) -> Config:
@@ -53,7 +67,10 @@ def upgrade_to_head(engine: Engine) -> None:
 
 def _bring_legacy_db_to_baseline(connection: Connection) -> None:
     # 예전 버전에서 만든 DB에는 나중에 추가된 테이블(oauth_accounts 등)이 없을 수 있다.
-    SQLModel.metadata.create_all(connection)
+    # 그 뒤 리비전의 테이블까지 만들면 해당 리비전이 "이미 있다"며 실패하므로 기준점만 만든다.
+    SQLModel.metadata.create_all(
+        connection, tables=[SQLModel.metadata.tables[name] for name in BASELINE_TABLES]
+    )
 
     if connection.dialect.name != "sqlite":
         return
