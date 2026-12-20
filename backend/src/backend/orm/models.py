@@ -437,7 +437,10 @@ class AIRequests(TimeStampMixin, table=True):
     """
 
     __tablename__ = "ai_requests"  # type: ignore
-    __table_args__ = (Index("ix_ai_requests_user_created", "user_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_ai_requests_user_created", "user_id", "created_at"),
+        Index("ix_ai_requests_created", "created_at"),
+    )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     user_id: UUID = Field(foreign_key="users.id")
@@ -477,3 +480,29 @@ class LLMCalls(TimeStampMixin, table=True):
     error: str | None = Field(default=None, max_length=500)
 
     request: AIRequests = Relationship(back_populates="llm_calls")
+
+
+"""
+AI_QUOTA_REJECTIONS {
+    uuid id PK
+    uuid user_id FK
+    string feature
+    string limit_kind "requests | tokens"
+    datetime created_at
+}
+"""
+
+
+class AIQuotaRejections(TimeStampMixin, table=True):
+    """일일 한도에 막혀 429를 받은 기록. 관리자 화면에서 한도가 적절한지 본다.
+
+    막힌 요청은 LLM을 부르지 않았으므로 ``ai_requests``에는 남지 않는다(한도에도 안 잡힌다).
+    """
+
+    __tablename__ = "ai_quota_rejections"  # type: ignore
+    __table_args__ = (Index("ix_ai_quota_rejections_created", "created_at"),)
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="users.id", index=True)
+    feature: str = Field(max_length=32)
+    limit_kind: str = Field(max_length=16)

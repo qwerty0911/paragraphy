@@ -291,7 +291,7 @@ def analysis_answer_stream(
     # 한도 초과는 스트림을 열기 전에 HTTP 429로 돌려준다.
     # 요청 세션을 그대로 쓴다. 새 세션을 열면 요청 하나가 커넥션 두 개를 잡고, 동시 요청이
     # 많으면 서로 두 번째 커넥션을 기다리다 풀이 막힌다(부하 테스트에서 확인).
-    ai_usage.ensure_quota(request_db, user_id)
+    ai_usage.ensure_quota(request_db, user_id, "grading")
 
     # 스트림은 이 함수가 반환된 뒤에 돌기 때문에, 요청 범위의 DB 세션에 묶인 ORM
     # 객체는 여기서 미리 값으로 꺼내 둔다.

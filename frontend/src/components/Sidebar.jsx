@@ -11,6 +11,12 @@ const icons = {
     </>
   ),
   compare: <path d="M5 20V10M12 20V4M19 20v-7" />,
+  admin: (
+    <>
+      <path d="M4 20h16" />
+      <path d="M6 16l4-5 3 3 5-7" />
+    </>
+  ),
   weekly: (
     <>
       <rect x="4" y="5" width="16" height="15" rx="2" />
@@ -26,14 +32,18 @@ const items = [
   ['/weekly-reports', '주간 분석', 'weekly'],
 ];
 
-export default function Sidebar({ isOpen = false, onNavigate, user, onLogout }) {
+// 관리자 메뉴는 /auth/me가 is_admin=true일 때만 보인다(실제 권한은 백엔드가 검사).
+const adminItem = ['/admin', '운영 모니터링', 'admin'];
+
+export default function Sidebar({ isOpen = false, onNavigate, user, isAdmin = false, onLogout }) {
+  const menu = isAdmin ? [...items, adminItem] : items;
   return (
     <nav className={`sidebar ${isOpen ? 'is-open' : ''}`} aria-label="주요 메뉴">
       <div className="sidebar-brand">
         <Brand />
       </div>
       <ul className="sidebar-menu">
-        {items.map(([path, label, icon]) => (
+        {menu.map(([path, label, icon]) => (
           <li key={path}>
             <NavLink
               to={path}

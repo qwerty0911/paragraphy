@@ -33,6 +33,7 @@ from backend.orm.crud import (
     CRUDUserSkillReport,
 )
 from backend.orm.session import get_session
+from backend.services import admin as admin_service
 from backend.services import ai_usage
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -107,6 +108,18 @@ def require_member(user_db: UserDBDep, user_id: UserUUIDDep) -> None:
 
 
 MemberOnlyDep = Depends(require_member)
+
+
+def require_admin(user_db: UserDBDep, user_id: UserUUIDDep) -> None:
+    """``ADMIN_EMAILS``에 있는 Google 계정만 통과. 나머지는 403 (자세한 규칙은 services.admin)."""
+    if not admin_service.is_admin(user_db.session, user_db.get(user_id)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="관리자만 볼 수 있는 페이지예요.",
+        )
+
+
+AdminOnlyDep = Depends(require_admin)
 
 
 def get_rubric_agent() -> RubricAgentProtocol:

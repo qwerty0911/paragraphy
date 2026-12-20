@@ -12,6 +12,7 @@ CallbackHandler를 미리 바인딩해 둔다(`with_config`). 그래프 노드�
 
 from __future__ import annotations
 
+import warnings
 from functools import lru_cache
 from typing import cast
 
@@ -26,6 +27,15 @@ from pydantic import BaseModel
 from agent.config import settings
 from agent.integrations.langfuse_client import is_enabled as langfuse_enabled
 from agent.usage import UsageCallbackHandler
+
+# 구조화 출력(json_schema) 응답을 langchain-openai가 dict로 바꿀 때, OpenAI SDK의
+# ``parsed`` 필드(타입상 None)에 파싱된 Pydantic 객체가 들어 있어 Pydantic이 호출마다
+# 직렬화 경고를 낸다. 결과에는 영향이 없고 로그만 덮으므로 이 경고만 끈다.
+warnings.filterwarnings(
+    "ignore",
+    message=r"Pydantic serializer warnings:[\s\S]*Expected `none`[\s\S]*field_name='parsed'",
+    category=UserWarning,
+)
 
 
 class LLMConfigurationError(RuntimeError):

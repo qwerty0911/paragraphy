@@ -331,6 +331,16 @@ export const api = {
       body: JSON.stringify({ email: email?.trim() || null }),
     });
   },
+  // 관리자 모니터링 (백엔드가 요청마다 권한을 확인한다. 아니면 403)
+  async getAdminMetrics(days = 14) {
+    return request(`/admin/metrics?days=${days}`);
+  },
+  async getAdminUsers(days = 14, limit = 20) {
+    return request(`/admin/users?days=${days}&limit=${limit}`);
+  },
+  async getAdminQueue() {
+    return request('/admin/queue');
+  },
   clearToken() {
     accessToken = null;
     clearStoredAuth();

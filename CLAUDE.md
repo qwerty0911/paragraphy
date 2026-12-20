@@ -56,6 +56,7 @@ cd frontend && npm ci && npm run build
 
 - 로그인은 **Google OAuth + 게스트만** 지원한다. 아이디/비밀번호 가입·로그인은 제거됐으니 되살리지 않는다 (`password_hash` 컬럼은 DB 호환용으로만 남아 있음).
 - JWT는 `Authorization: Bearer`. AI 호출은 사용자별로 DB에 미터링되고 일일 한도(요청 수·토큰)가 있다. 새 AI 엔드포인트에는 `dependencies=[ai_metered("기능명")]`을 붙인다 (`docs/AI_USAGE.md`).
+- 관리자는 `ADMIN_EMAILS` 허용 목록 + Google이 확인한 이메일(`oauth_accounts.email`)로 판단한다. 사용자가 바꿀 수 있는 `users.email`로 권한을 주지 않는다. 새 관리자 API는 `routers/admin.py`(라우터 전체에 `require_admin`)에 둔다 (`docs/ADMIN.md`).
 - OAuth 계정은 Google `sub`로 연결하고, 이메일로 기존 계정과 자동 병합하지 않는다. 자세한 흐름은 `docs/OAUTH.md`.
 
 ## Git 규칙
