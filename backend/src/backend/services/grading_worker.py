@@ -6,6 +6,8 @@
    (같은 작업이 워커를 계속 죽이는 경우를 끊는다).
 2. 상태를 running으로 바꾸고 ``started`` 이벤트를 낸다. 대기 시간도 함께 알린다.
 3. 큐에 넣을 때 만든 ``ai_requests`` 행에 사용량을 기록하면서 채점 그래프를 스트리밍한다.
+   ``GRADING_JOB_TIMEOUT_SECONDS``를 넘으면 멈추고 실패로 끝낸다(멈춘 작업이 슬롯을 계속
+   차지하지 않게).
 4. 결과를 DB에 저장하고 ``result`` 이벤트를 낸 뒤 ack한다.
 
 LLM 호출 자체의 일시 오류는 그래프 안에서 이미 재시도한다(``agent.retry``). 여기까지 올라온
@@ -41,6 +43,14 @@ run_grading: GradingRunner = stream_grading
 
 def max_attempts() -> int:
     return int(os.getenv("GRADING_MAX_ATTEMPTS", "3"))
+
+
+def job_timeout_seconds() -> float:
+    """채점 한 건의 제한 시간. ``GRADING_CLAIM_IDLE_MS``(기본 5분)보다 짧아야 한다.
+
+    더 길면 아직 돌고 있는 작업을 다른 워커가 멈춘 작업으로 보고 가져가 두 번 채점한다.
+    """
+    return float(os.getenv("GRADING_JOB_TIMEOUT_SECONDS", "240"))
 
 
 async def process(queue: GradingQueue, delivery: Delivery) -> None:
@@ -84,7 +94,13 @@ async def process(queue: GradingQueue, delivery: Delivery) -> None:
             if result is not None:
                 await queue.publish(job.job_id, "progress", {"stage": "cache_hit"})
             else:
-                result = await _grade(queue, job.job_id, grading_request)
+                try:
+                    async with asyncio.timeout(job_timeout_seconds()):
+                        result = await _grade(queue, job.job_id, grading_request)
+                except TimeoutError as exc:
+                    raise TimeoutError(
+                        "응답이 너무 오래 걸려 멈췄어요. 잠시 후 다시 시도해 주세요."
+                    ) from exc
                 if result is not None:
                     try:
                         await cache.set(key, result)

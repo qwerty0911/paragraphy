@@ -151,6 +151,30 @@ def test_same_answer_is_served_from_cache(client, answer, monkeypatch):
     assert rows[1].status == "ok" and rows[1].input_tokens == 0
 
 
+def test_stuck_grading_times_out(client, answer, monkeypatch):
+    """응답이 멈춘 채점이 워커 슬롯을 계속 차지하지 않는다."""
+
+    async def stuck(_request):
+        yield "stage", "input_checked"
+        await asyncio.sleep(60)
+
+    monkeypatch.setenv("GRADING_JOB_TIMEOUT_SECONDS", "0.2")
+    monkeypatch.setattr(grading_worker, "run_grading", stuck)
+    headers = _auth(answer["token"])
+    started = time.perf_counter()
+    job = client.post(answer["jobs_url"], headers=headers).json()
+    events = _parse_sse(client.get(job["events_url"], headers=headers).text)
+    assert time.perf_counter() - started < 10
+    assert events[-1][1] == "error" and "오래 걸려" in events[-1][2]["detail"]
+    status = client.get(f"/grading/jobs/{job['job_id']}", headers=headers).json()
+    assert status["status"] == "failed"
+
+    monkeypatch.setattr(grading_worker, "run_grading", fake_stream)
+    job = client.post(answer["jobs_url"], headers=headers).json()
+    events = _parse_sse(client.get(job["events_url"], headers=headers).text)
+    assert events[-1][1] == "result"
+
+
 def test_other_user_cannot_see_job(client, answer, monkeypatch):
     monkeypatch.setattr(grading_worker, "run_grading", fake_stream)
     job_id = client.post(answer["jobs_url"], headers=_auth(answer["token"])).json()[

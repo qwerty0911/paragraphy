@@ -25,6 +25,7 @@ from shared.schema.grammar import (
     RevisionCategory,
 )
 
+from agent.config import settings
 from agent.retry import call_with_retry
 
 
@@ -69,11 +70,15 @@ def _get_corrector() -> Any:
         raise SpellingIntegrationError(
             "BAREUN_API_KEY가 설정되지 않았습니다. .env를 확인하세요."
         )
-    return bareunpy.Corrector(
+    corrector = bareunpy.Corrector(
         apikey=api_key,
         host=os.getenv("BAREUN_HOST", "api.bareun.ai"),
         port=int(os.getenv("BAREUN_PORT", "443")),
     )
+    # bareunpy(2.1)는 타임아웃을 받지 않아서, 내부 RPC 클라이언트의 기본값을 직접 바꾼다.
+    # 이름이 바뀌면 조용히 무시되므로 test_timeouts.py가 실제로 끊기는지 확인한다.
+    corrector.client.stub._timeout_ms = round(settings.bareun_timeout_seconds * 1000)
+    return corrector
 
 
 # bareun.ai가 붙이는 신뢰도 점수 기준. 점수가 낮은 후보는 "되으로써"처럼 문법적으로
