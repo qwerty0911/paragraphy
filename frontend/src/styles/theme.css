@@ -570,6 +570,8 @@ summary,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+.problem-tile.deletable .problem-tile-top {
   padding-right: 52px;
 }
 .problem-tile-year {
@@ -1608,4 +1610,392 @@ summary,
 .landing-footer a {
   color: inherit;
   text-decoration: underline;
+}
+
+/* ---------- 공통 보완: 로딩 · 알림 · 확인 창 ---------- */
+.page-wrap {
+  height: 100dvh;
+}
+.main-content:focus,
+.rubric-modal-card:focus,
+.tutor-chat-card:focus,
+.confirm-card:focus,
+.login-card:focus {
+  outline: none;
+}
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 200;
+  padding: 10px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+.skip-link:focus {
+  transform: none;
+}
+.skeleton {
+  border-radius: var(--radius-md);
+  background: #e9ecf3;
+  animation: skeleton-fade 1.4s ease-in-out infinite alternate;
+}
+.skeleton-title {
+  width: min(260px, 70%);
+  height: 36px;
+  border-radius: var(--radius-sm);
+}
+.skeleton-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.skeleton-card {
+  height: 76px;
+}
+@keyframes skeleton-fade {
+  to {
+    opacity: 0.5;
+  }
+}
+.error-banner button {
+  min-width: 44px;
+  min-height: 32px;
+  font-size: 13px;
+}
+.notice-banner {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  z-index: 99;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 8px 8px 8px 18px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  box-shadow: var(--shadow-pop);
+  color: #fff;
+  font-size: 14px;
+  transform: translateX(-50%);
+}
+.notice-banner a {
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  background: #fff;
+  color: var(--color-primary);
+  font-weight: 700;
+  text-decoration: none;
+}
+.notice-banner button {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  background: none;
+  color: #fff;
+}
+.confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.confirm-card {
+  position: relative;
+  width: min(420px, 100%);
+  padding: 24px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-pop);
+}
+.confirm-card h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+.confirm-card p {
+  margin: 0;
+  color: var(--color-text-sub);
+}
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+.danger-btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: #b42318;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+.danger-btn:hover {
+  background: #912018;
+}
+
+/* ---------- 답안 화면 머리말 ---------- */
+.work-header {
+  flex: 0 0 auto;
+  margin-bottom: 16px;
+}
+.work-header .back-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.work-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.35;
+}
+.work-header .page-sub {
+  margin-top: 2px;
+  font-size: 14px;
+}
+h2.problem-title {
+  margin: 0;
+}
+.new-round-notice .ghost-btn {
+  flex: 0 0 auto;
+}
+
+/* ---------- 튜터 ---------- */
+.tutor-chat-fab {
+  position: fixed;
+  right: 28px;
+  bottom: 28px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 20px 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-primary);
+  box-shadow: 0 8px 20px rgba(27, 42, 74, 0.25);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+.tutor-chat-fab:hover {
+  background: var(--color-primary-hover);
+}
+.tutor-chat-fab svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.tutor-chat-prompt strong {
+  font-size: 15px;
+}
+.tutor-chat-prompt p {
+  font-size: 14px;
+}
+.tutor-chat-prompt a {
+  font-size: 13px;
+}
+.tutor-chat-prompt-close {
+  width: 32px;
+  height: 32px;
+}
+/* 떠 있는 튜터 버튼이 맨 아래 내용을 가리지 않게 자리를 비워 둔다. */
+.main-content:has(.right-panel) {
+  padding-bottom: 96px;
+}
+.tutor-chat-header span {
+  font-size: 13px;
+}
+.chat-msg {
+  font-size: 15px;
+}
+.chat-input-wrap input {
+  min-width: 0;
+  height: 44px;
+  font-size: 15px;
+}
+.chat-input-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+.chat-input-status .ghost-btn {
+  min-height: 36px;
+  flex: 0 0 auto;
+  font-size: 14px;
+}
+
+/* ---------- 입력 폼 글자 크기 ---------- */
+.field-label,
+.rubric-item-label,
+.weekly-email-form label {
+  font-size: 14px;
+}
+.select-input {
+  height: 44px;
+  font-size: 15px;
+}
+.custom-textarea,
+.rubric-item-input,
+.rubric-item-textarea {
+  font-size: 15px;
+}
+.custom-textarea {
+  min-height: 160px;
+}
+.rubric-item-description {
+  font-size: 14px;
+}
+.recommend-error,
+.session-status {
+  font-size: 14px;
+}
+.weekly-email-form input,
+.weekly-email-settings input {
+  min-height: 44px;
+  font-size: 15px;
+}
+.weekly-email-settings p,
+.weekly-email-form > p {
+  font-size: 14px;
+}
+
+/* ---------- 주간 분석 카드 ---------- */
+.weekly-report-page > .weekly-report-header:first-child {
+  margin-top: 0;
+}
+.weekly-report-page .weekly-report-header h1 {
+  margin: 0;
+  line-height: 1.3;
+}
+.weekly-email-form input {
+  width: 220px;
+}
+.weekly-report-card-top {
+  font-size: 13px;
+}
+.weekly-report-card-score {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 12px 0;
+  color: var(--color-text-sub);
+  font-size: 14px;
+}
+.weekly-report-card-score b {
+  color: var(--color-primary);
+  font-size: 24px;
+  font-weight: 900;
+}
+.weekly-report-card p {
+  font-size: 14px;
+}
+.weekly-report-card > strong {
+  font-size: 14px;
+}
+.weekly-problem-cta .weekly-cta-error {
+  color: #ffd9c2;
+}
+.skill-score-grid {
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+
+/* 한 열로 쌓이는 폭에서는 칸 안 스크롤을 없애고 글 전체를 펼쳐 페이지로만 스크롤한다. */
+@media (max-width: 980px) {
+  .work-columns {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 16px;
+    min-height: 0;
+  }
+  .answer-view-modules,
+  .answer-view-modules > .answer-view-module,
+  .column-slot {
+    flex: 0 0 auto;
+  }
+  .module-body.is-open {
+    max-height: none;
+  }
+  .problem-text,
+  .annotated-answer {
+    min-height: 0;
+    overflow: visible;
+  }
+  .answer-input {
+    position: static;
+    height: auto;
+    min-height: 320px;
+    field-sizing: content;
+  }
+}
+@media (max-width: 768px) {
+  /* 16px보다 작으면 iOS가 입력할 때 화면을 확대한다. */
+  input,
+  textarea {
+    font-size: 16px !important;
+  }
+  .history-card {
+    flex-wrap: wrap;
+  }
+  .history-card .round-card-main {
+    flex: 1 1 100%;
+  }
+  .history-card-result {
+    flex: 1;
+    align-items: flex-start;
+  }
+  .history-card > .history-card-score {
+    flex: 1;
+  }
+  .answer-header {
+    flex-wrap: wrap;
+  }
+  .answer-header .answer-name-input {
+    order: 1;
+    flex: 1 1 100%;
+    margin: 0;
+  }
+  .answer-title {
+    flex: 1;
+  }
+  .answer-actions {
+    flex-wrap: wrap;
+  }
+  .save-status:not(:empty) {
+    flex: 1 1 100%;
+  }
+  .new-round-notice {
+    flex-wrap: wrap;
+  }
+  .picker-view-header {
+    flex-wrap: wrap;
+  }
+  /* 버튼에 이름이 보이므로, 좁은 화면에서는 결과를 가리는 말풍선은 띄우지 않는다. */
+  .tutor-chat-prompt {
+    display: none;
+  }
+  .tutor-chat-fab {
+    right: 16px;
+    bottom: 16px;
+  }
 }

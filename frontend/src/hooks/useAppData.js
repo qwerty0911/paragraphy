@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { removeDraftsWhere } from '../utils/drafts';
 
 export default function useAppData(user) {
   const [problems, setProblems] = useState([]);
   const [session, setSession] = useState(null);
   const [sessions, setSessions] = useState([]);
   const [loadError, setLoadError] = useState('');
+  const [listsLoaded, setListsLoaded] = useState(false);
 
   const refreshProblems = useCallback(async () => {
     setProblems(await api.getProblems());
@@ -24,6 +26,7 @@ export default function useAppData(user) {
       ]);
       setProblems(loadedProblems);
       setSessions(loadedSessions);
+      setListsLoaded(true);
     } catch (err) {
       // 로그인 만료(401)는 로그인 창이 따로 안내한다.
       if (err.status !== 401) setLoadError(err.message);
@@ -64,7 +67,8 @@ export default function useAppData(user) {
       // 서버가 재채점 시 기존 결과를 갱신할 수 있으므로, 결과를 단순히
       // 현재 배열에 추가하지 않고 채점 완료 후의 세션을 다시 읽는다.
       const reloaded = await api.getSession(sessionToGrade.id);
-      setSession(reloaded);
+      // 채점하는 동안 다른 답안을 열었으면 그 화면을 바꾸지 않는다.
+      setSession((prev) => (!prev || prev.id === reloaded.id ? reloaded : prev));
       await refreshSessions();
       return reloaded;
     },
@@ -93,6 +97,7 @@ export default function useAppData(user) {
   const deleteAnswer = useCallback(
     async (sessionId, answerId) => {
       await api.deleteAnswer(sessionId, answerId);
+      removeDraftsWhere((draft) => draft.answerId === answerId);
       const reloaded = await api.getSession(sessionId);
       setSession((prev) => (prev && prev.id === sessionId ? reloaded : prev));
       await refreshSessions();
@@ -104,6 +109,7 @@ export default function useAppData(user) {
   const deleteSession = useCallback(
     async (sessionId) => {
       await api.deleteSession(sessionId);
+      removeDraftsWhere((draft) => draft.sessionId === sessionId);
       setSession((prev) => (prev && prev.id === sessionId ? null : prev));
       await refreshSessions();
     },
@@ -122,6 +128,7 @@ export default function useAppData(user) {
   const deleteProblem = useCallback(
     async (problemId) => {
       await api.deleteProblem(problemId);
+      removeDraftsWhere((draft) => draft.problemId === problemId);
       setSession((prev) => (prev && prev.problem.id === problemId ? null : prev));
       await Promise.all([refreshProblems(), refreshSessions()]);
     },
@@ -133,6 +140,7 @@ export default function useAppData(user) {
     setSession(null);
     setSessions([]);
     setLoadError('');
+    setListsLoaded(false);
   }, []);
 
   return {
@@ -140,6 +148,7 @@ export default function useAppData(user) {
     session,
     sessions,
     loadError,
+    listsLoaded,
     loadLists,
     refreshProblems,
     createSession,

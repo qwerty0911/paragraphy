@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import useDialog from '../hooks/useDialog';
 import Brand from './Brand';
 import { OAUTH_PROVIDERS } from './OAuthButtons';
 
@@ -8,6 +9,7 @@ import { OAUTH_PROVIDERS } from './OAuthButtons';
 // isGuestUpgrade: 게스트로 쓰던 중 사이드바의 "로그인"으로 연 경우. 닫을 수 있고 게스트 버튼은 숨긴다.
 // Google 로그인이 끝나면 새 토큰이 게스트 토큰을 덮어쓴다(게스트 기록은 옮겨지지 않는다).
 export default function LoginModal({ onGuestLogin, isGuestUpgrade = false, onClose }) {
+  const dialogRef = useDialog(onClose);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [providers, setProviders] = useState(null);
@@ -21,13 +23,6 @@ export default function LoginModal({ onGuestLogin, isGuestUpgrade = false, onClo
       active = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!onClose) return undefined;
-    const onKey = (event) => event.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   const guestLogin = async () => {
     if (busy) return;
@@ -48,6 +43,8 @@ export default function LoginModal({ onGuestLogin, isGuestUpgrade = false, onClo
       onClick={onClose ? (event) => event.target === event.currentTarget && onClose() : undefined}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="login-card"
         role="dialog"
         aria-modal="true"
@@ -106,7 +103,9 @@ export default function LoginModal({ onGuestLogin, isGuestUpgrade = false, onClo
             </div>
           </>
         )}
-        <div className="login-error">{error}</div>
+        <div className="login-error" role="alert">
+          {error}
+        </div>
         <div className="login-legal">
           로그인하면 <Link to="/privacy">개인정보처리방침</Link>이 적용돼요.
         </div>

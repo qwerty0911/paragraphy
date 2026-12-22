@@ -1,18 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useMatch, useNavigate } from 'react-router-dom';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  BrowserRouter,
+  Link,
+  Navigate,
+  Route,
+  Routes,
+  useMatch,
+  useNavigate,
+} from 'react-router-dom';
 import { api } from './api/client';
 import AgentProgress, { applyGradingEvent } from './components/AgentProgress';
 import Brand from './components/Brand';
+import { ConfirmProvider } from './components/ConfirmDialog';
 import EmptyState from './components/EmptyState';
+import ListSkeleton from './components/ListSkeleton';
 import LoginModal from './components/LoginModal';
+import RouteEffects from './components/RouteEffects';
 import Sidebar from './components/Sidebar';
 import TutorChatModal from './components/TutorChatModal';
 import useAppData from './hooks/useAppData';
-import AdminPage from './pages/AdminPage';
 import AnswerDetailPage from './pages/AnswerDetailPage';
 import AnswerListPage from './pages/AnswerListPage';
 import ComparePage from './pages/ComparePage';
-import ComparisonPage from './pages/ComparisonPage';
 import HistoryPage from './pages/HistoryPage';
 import LandingPage from './pages/LandingPage';
 import OAuthCallbackPage from './pages/OAuthCallbackPage';
@@ -22,6 +31,10 @@ import SessionPage from './pages/SessionPage';
 import WeeklyReportDetailPage from './pages/WeeklyReportDetailPage';
 import WeeklyReportsPage from './pages/WeeklyReportsPage';
 
+// 차트 라이브러리를 쓰는 화면은 열 때만 내려받는다.
+const AdminPage = lazy(() => import('./pages/AdminPage'));
+const ComparisonPage = lazy(() => import('./pages/ComparisonPage'));
+
 const ERROR_DISMISS_SECONDS = 8;
 
 function AppLayout({
@@ -30,9 +43,10 @@ function AppLayout({
   data,
   actions,
   error,
-  errorRemaining,
   errorProgress,
   clearError,
+  notice,
+  clearNotice,
   agentTask,
 }) {
   const navigate = useNavigate();
@@ -74,9 +88,12 @@ function AppLayout({
         actionLabel="다시 시도"
         onAction={data.loadLists}
       />
-    ) : (
+    ) : data.listsLoaded ? (
       page
+    ) : (
+      <ListSkeleton />
     );
+  const isGrading = agentTask?.label === '채점';
   const logout = () => {
     api.clearToken();
     actions.clear();
@@ -90,26 +107,30 @@ function AppLayout({
         <div className="error-banner" role="alert">
           <div className="error-banner-row">
             <span className="error-banner-message">{error}</span>
-            <span className="error-banner-countdown" aria-live="polite">
-              {errorRemaining}초 후 자동으로 사라집니다.
-            </span>
             <button type="button" onClick={clearError} aria-label="오류 메시지 닫기">
               닫기 ✕
             </button>
           </div>
-          <div
-            className="error-banner-progress"
-            role="progressbar"
-            aria-label="오류 메시지 자동 닫힘까지 남은 시간"
-            aria-valuemin="0"
-            aria-valuemax={ERROR_DISMISS_SECONDS}
-            aria-valuenow={errorRemaining}
-          >
+          <div className="error-banner-progress" aria-hidden="true">
             <div className="error-banner-progress-value" style={{ width: `${errorProgress}%` }} />
           </div>
         </div>
       )}
+      {notice && (
+        <div className="notice-banner" role="status">
+          <span>{notice.text}</span>
+          <Link to={notice.to} onClick={clearNotice}>
+            결과 보기
+          </Link>
+          <button type="button" onClick={clearNotice} aria-label="알림 닫기">
+            ✕
+          </button>
+        </div>
+      )}
       <div className="page-wrap">
+        <a className="skip-link" href="#main-content">
+          본문으로 건너뛰기
+        </a>
         <header className="topbar">
           <button
             type="button"
@@ -138,95 +159,107 @@ function AppLayout({
             }}
           />
           {isNavOpen && <div className="sidebar-backdrop" onClick={() => setIsNavOpen(false)} />}
-          <main className="main-content">
-            <Routes>
-              <Route
-                path="/problems"
-                element={withLists(
-                  <ProblemsPage
-                    problems={data.problems}
-                    sessions={data.sessions}
-                    onRefresh={actions.refreshProblems}
-                    onSelect={actions.createSession}
-                    onGenerate={actions.generateRubric}
-                    onCreate={actions.createProblem}
-                    onDeleteProblem={actions.deleteProblem}
-                    onRecommend={actions.recommendProblems}
-                  />,
-                )}
-              />
-              <Route
-                path="/sessions/:sessionId"
-                element={
-                  <SessionPage
-                    user={user}
-                    session={data.session}
-                    onLoad={actions.loadSession}
-                    onSave={actions.saveAnswer}
-                    onGrade={actions.grade}
-                    onRename={actions.renameAnswer}
-                    onNewAnswerStateChange={setIsWritingNewAnswer}
-                  />
-                }
-              />
-              <Route
-                path="/history"
-                element={withLists(
-                  <HistoryPage sessions={data.sessions} onDelete={actions.deleteSession} />,
-                )}
-              />
-              <Route
-                path="/history/:sessionId"
-                element={
-                  <AnswerListPage
-                    user={user}
-                    session={data.session}
-                    onLoad={actions.loadSession}
-                    onDelete={actions.deleteAnswer}
-                  />
-                }
-              />
-              <Route
-                path="/history/:sessionId/answers/:answerId"
-                element={
-                  <AnswerDetailPage
-                    user={user}
-                    session={data.session}
-                    onLoad={actions.loadSession}
-                    onSave={actions.saveAnswer}
-                    onGrade={actions.grade}
-                  />
-                }
-              />
-              <Route
-                path="/compare"
-                element={withLists(<ComparePage sessions={data.sessions} />)}
-              />
-              <Route
-                path="/compare/:sessionId"
-                element={
-                  <ComparisonPage user={user} session={data.session} onLoad={actions.loadSession} />
-                }
-              />
-              <Route
-                path="/weekly-reports"
-                element={
-                  <WeeklyReportsPage user={user} onCreateReport={actions.createWeeklySkillReport} />
-                }
-              />
-              <Route
-                path="/weekly-reports/:reportId"
-                element={
-                  <WeeklyReportDetailPage
-                    user={user}
-                    onRefreshProblems={actions.refreshProblems}
-                    onGenerateProblem={actions.generateProblemFromReport}
-                  />
-                }
-              />
-              <Route path="/admin" element={<AdminPage user={user} />} />
-              <Route path="*" element={<Navigate to="/problems" replace />} />
-            </Routes>
+          <main className="main-content" id="main-content" tabIndex={-1}>
+            <Suspense fallback={<ListSkeleton />}>
+              <Routes>
+                <Route
+                  path="/problems"
+                  element={withLists(
+                    <ProblemsPage
+                      user={user}
+                      problems={data.problems}
+                      sessions={data.sessions}
+                      onRefresh={actions.refreshProblems}
+                      onSelect={actions.createSession}
+                      onGenerate={actions.generateRubric}
+                      onCreate={actions.createProblem}
+                      onDeleteProblem={actions.deleteProblem}
+                      onRecommend={actions.recommendProblems}
+                    />,
+                  )}
+                />
+                <Route
+                  path="/sessions/:sessionId"
+                  element={
+                    <SessionPage
+                      user={user}
+                      session={data.session}
+                      onLoad={actions.loadSession}
+                      onSave={actions.saveAnswer}
+                      onGrade={actions.grade}
+                      onRename={actions.renameAnswer}
+                      onNewAnswerStateChange={setIsWritingNewAnswer}
+                      gradingBusy={isGrading}
+                    />
+                  }
+                />
+                <Route
+                  path="/history"
+                  element={withLists(
+                    <HistoryPage sessions={data.sessions} onDelete={actions.deleteSession} />,
+                  )}
+                />
+                <Route
+                  path="/history/:sessionId"
+                  element={
+                    <AnswerListPage
+                      user={user}
+                      session={data.session}
+                      onLoad={actions.loadSession}
+                      onDelete={actions.deleteAnswer}
+                    />
+                  }
+                />
+                <Route
+                  path="/history/:sessionId/answers/:answerId"
+                  element={
+                    <AnswerDetailPage
+                      user={user}
+                      session={data.session}
+                      onLoad={actions.loadSession}
+                      onSave={actions.saveAnswer}
+                      onGrade={actions.grade}
+                      gradingBusy={isGrading}
+                    />
+                  }
+                />
+                <Route
+                  path="/compare"
+                  element={withLists(<ComparePage sessions={data.sessions} />)}
+                />
+                <Route
+                  path="/compare/:sessionId"
+                  element={
+                    <ComparisonPage
+                      user={user}
+                      session={data.session}
+                      onLoad={actions.loadSession}
+                    />
+                  }
+                />
+                <Route
+                  path="/weekly-reports"
+                  element={
+                    <WeeklyReportsPage
+                      user={user}
+                      onCreateReport={actions.createWeeklySkillReport}
+                    />
+                  }
+                />
+                <Route
+                  path="/weekly-reports/:reportId"
+                  element={
+                    <WeeklyReportDetailPage
+                      user={user}
+                      onRefreshProblems={actions.refreshProblems}
+                      onGenerateProblem={actions.generateProblemFromReport}
+                    />
+                  }
+                />
+                <Route path="/admin" element={<AdminPage user={user} />} />
+                <Route path="*" element={<Navigate to="/problems" replace />} />
+              </Routes>
+            </Suspense>
           </main>
         </div>
       </div>
@@ -242,15 +275,17 @@ function AppLayout({
 function ParagraphyApp() {
   const [user, setUser] = useState(() => api.getStoredUser());
   const [error, setError] = useState('');
-  const [errorRemaining, setErrorRemaining] = useState(0);
   const [errorProgress, setErrorProgress] = useState(0);
   const [errorDismissAt, setErrorDismissAt] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const clearNotice = useCallback(() => setNotice(null), []);
   const [agentTask, setAgentTask] = useState(null);
   const agentTaskId = useRef(0);
   const data = useAppData(user);
   useEffect(() => {
     const handleAuthExpired = () => {
       data.clear();
+      setNotice(null);
       setUser(null);
     };
     window.addEventListener('paragraphy:auth-expired', handleAuthExpired);
@@ -258,13 +293,11 @@ function ParagraphyApp() {
   }, [data.clear]);
   const clearError = useCallback(() => {
     setError('');
-    setErrorRemaining(0);
     setErrorProgress(0);
     setErrorDismissAt(null);
   }, []);
   const reportError = useCallback((err) => {
     setError(err?.message || '알 수 없는 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
-    setErrorRemaining(ERROR_DISMISS_SECONDS);
     setErrorProgress(100);
     setErrorDismissAt(Date.now() + ERROR_DISMISS_SECONDS * 1000);
   }, []);
@@ -273,10 +306,8 @@ function ParagraphyApp() {
 
     const updateRemaining = () => {
       const millisecondsRemaining = Math.max(0, errorDismissAt - Date.now());
-      const remaining = Math.ceil(millisecondsRemaining / 1000);
-      setErrorRemaining(remaining);
       setErrorProgress((millisecondsRemaining / (ERROR_DISMISS_SECONDS * 1000)) * 100);
-      if (remaining === 0) {
+      if (millisecondsRemaining === 0) {
         setError('');
         setErrorDismissAt(null);
       }
@@ -315,8 +346,9 @@ function ParagraphyApp() {
   );
   // 채점은 SSE로 실제 진행 단계를 받으므로, 시간 추정 대신 그 단계를 진행 바에 보여 준다.
   const gradeWithProgress = useCallback(
-    (session) =>
-      runAgentTask('채점', () =>
+    async (session) => {
+      const startedAt = window.location.pathname;
+      const graded = await runAgentTask('채점', () =>
         protect(data.grade)(session, (event) => {
           setAgentTask((current) =>
             current?.label === '채점'
@@ -324,7 +356,16 @@ function ParagraphyApp() {
               : current,
           );
         }),
-      ),
+      );
+      // 기다리는 동안 다른 화면으로 갔으면 끌고 오지 않고 알림으로 알려 준다.
+      if (window.location.pathname !== startedAt) {
+        setNotice({
+          text: `‘${session.problem.title}’ 채점이 끝났어요.`,
+          to: `/history/${session.id}/answers/${session.answerId}`,
+        });
+      }
+      return graded;
+    },
     [data.grade, protect, runAgentTask],
   );
   const actions = {
@@ -345,7 +386,10 @@ function ParagraphyApp() {
       'AI 맞춤 문제 생성',
       protect(api.generateProblemFromReport),
     ),
-    clear: data.clear,
+    clear: () => {
+      data.clear();
+      setNotice(null);
+    },
     guestLogin: protect(async () => setUser(await api.guestLogin())),
   };
 
@@ -363,9 +407,10 @@ function ParagraphyApp() {
             data={data}
             actions={actions}
             error={error}
-            errorRemaining={errorRemaining}
             errorProgress={errorProgress}
             clearError={clearError}
+            notice={notice}
+            clearNotice={clearNotice}
             agentTask={agentTask}
           />
         }
@@ -377,7 +422,10 @@ function ParagraphyApp() {
 export default function App() {
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
-      <ParagraphyApp />
+      <RouteEffects />
+      <ConfirmProvider>
+        <ParagraphyApp />
+      </ConfirmProvider>
     </BrowserRouter>
   );
 }

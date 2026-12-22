@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { formatCreatedAt } from '../utils/formatters';
+import { useConfirm } from './ConfirmDialog';
 import EmptyState from './EmptyState';
 
 export default function HistoryView({ sessions, compareOnly, onResume, onDelete }) {
+  const confirm = useConfirm();
   const [deletingId, setDeletingId] = useState(null);
   const navigate = useNavigate();
   const list = compareOnly ? sessions.filter((session) => session.results.length >= 2) : sessions;
@@ -17,15 +19,19 @@ export default function HistoryView({ sessions, compareOnly, onResume, onDelete 
         description: '첫 문제를 풀면 여기에서 답안과 점수를 다시 볼 수 있어요.',
       };
 
-  const removeSession = async (event, sessionId) => {
+  const removeSession = async (event, session) => {
     event.stopPropagation();
     if (
-      !window.confirm('이 문제의 답안을 모두 삭제할까요? 채점 결과와 대화 기록도 함께 삭제됩니다.')
+      !(await confirm({
+        title: '이 문제의 답안을 모두 삭제할까요?',
+        description: `‘${session.problem.title}’의 답안 ${session.answers.length}개와 채점 결과, 튜터 대화가 삭제되고, 되돌릴 수 없어요.`,
+        confirmLabel: '모두 삭제',
+      }))
     )
       return;
-    setDeletingId(sessionId);
+    setDeletingId(session.id);
     try {
-      await onDelete(sessionId);
+      await onDelete(session.id);
     } finally {
       setDeletingId(null);
     }
@@ -77,7 +83,7 @@ export default function HistoryView({ sessions, compareOnly, onResume, onDelete 
                   <button
                     className="ghost-btn round-delete-btn"
                     disabled={deletingId === session.id}
-                    onClick={(event) => removeSession(event, session.id)}
+                    onClick={(event) => removeSession(event, session)}
                   >
                     {deletingId === session.id ? '삭제 중...' : '답안 삭제'}
                   </button>

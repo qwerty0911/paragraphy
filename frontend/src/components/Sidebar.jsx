@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import Brand from './Brand';
 
 // 24px 선 아이콘 (장식용이라 스크린리더에서는 숨긴다)
@@ -43,6 +43,10 @@ export default function Sidebar({
   onLogout,
   onLogin,
 }) {
+  const { pathname } = useLocation();
+  // 답안 작성 화면(/sessions)은 문제 선택에서 이어지는 화면이다.
+  const isActive = (path) =>
+    pathname.startsWith(path) || (path === '/problems' && pathname.startsWith('/sessions/'));
   const menu = isAdmin ? [...items, adminItem] : items;
   return (
     <nav className={`sidebar ${isOpen ? 'is-open' : ''}`} aria-label="주요 메뉴">
@@ -52,17 +56,17 @@ export default function Sidebar({
       <ul className="sidebar-menu">
         {menu.map(([path, label, icon]) => (
           <li key={path}>
-            <NavLink
+            <Link
               to={path}
-              end={path === '/problems'}
               onClick={onNavigate}
-              className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}
+              className={`sidebar-item ${isActive(path) ? 'active' : ''}`}
+              aria-current={isActive(path) ? 'page' : undefined}
             >
               <svg className="sidebar-icon" viewBox="0 0 24 24" aria-hidden="true">
                 {icons[icon]}
               </svg>
               {label}
-            </NavLink>
+            </Link>
           </li>
         ))}
       </ul>
