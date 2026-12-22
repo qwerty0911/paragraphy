@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { api } from '../api/client';
+import useDialog from '../hooks/useDialog';
 import '../styles/TutorChatStatus.css';
 
 const waitingMessage = {
@@ -10,27 +11,49 @@ const waitingMessage = {
 
 const gradedGreeting = {
   role: 'assistant',
-  text: '채점이 완료되었습니다! 궁금한 점을 Tutor에게 물어보세요.',
+  text: '채점이 완료되었습니다! 궁금한 점을 튜터에게 물어보세요.',
 };
+
+// 대화창 틀. 열릴 때만 마운트해서 포커스 이동과 Esc 닫기를 useDialog에 맡긴다.
+function TutorDialog({ onClose, children }) {
+  const dialogRef = useDialog(onClose);
+  return (
+    <div className="tutor-chat-modal">
+      <div className="tutor-chat-backdrop" onClick={onClose} />
+      <section
+        ref={dialogRef}
+        className="tutor-chat-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="튜터와 대화"
+        tabIndex={-1}
+      >
+        {children}
+      </section>
+    </div>
+  );
+}
 
 export default function TutorChatModal({ session, result: resultOverride }) {
   const location = useLocation();
   const result = resultOverride ?? session?.results.at(-1);
   const isFreshResult = location.state?.fromGrading === true;
   const [isOpen, setIsOpen] = useState(false);
-  const [showPrompt, setShowPrompt] = useState(Boolean(result));
+  const [showPrompt, setShowPrompt] = useState(isFreshResult);
   const [messages, setMessages] = useState([waitingMessage]);
   const [question, setQuestion] = useState('');
-  // idle | connecting | open | closed | error
+  // idle | connecting | open | closed
   const [status, setStatus] = useState('idle');
   const [waiting, setWaiting] = useState(false);
+  // "다시 연결"을 누를 때마다 늘려서 소켓을 새로 연다.
+  const [connectAttempt, setConnectAttempt] = useState(0);
   const wsRef = useRef(null);
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
     setMessages([result ? gradedGreeting : waitingMessage]);
-    setShowPrompt(Boolean(result));
-  }, [session?.id, result?.id]);
+    setShowPrompt(Boolean(result) && isFreshResult);
+  }, [session?.id, result?.id, isFreshResult]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ block: 'end' });
@@ -55,8 +78,13 @@ export default function TutorChatModal({ session, result: resultOverride }) {
     wsRef.current = ws;
 
     ws.onopen = () => active && setStatus('open');
-    ws.onclose = () => active && setStatus('closed');
-    ws.onerror = () => active && setStatus('error');
+    const onDisconnect = () => {
+      if (!active) return;
+      setWaiting(false);
+      setStatus('closed');
+    };
+    ws.onclose = onDisconnect;
+    ws.onerror = onDisconnect;
     ws.onmessage = (event) => {
       if (!active) return;
       const data = JSON.parse(event.data);
@@ -110,7 +138,7 @@ export default function TutorChatModal({ session, result: resultOverride }) {
         setWaiting(false);
         setMessages((prev) => [
           ...prev,
-          { role: 'system', text: data.detail || 'Tutor 응답 중 오류가 발생했어요.' },
+          { role: 'system', text: data.detail || '튜터가 답변하는 중에 오류가 생겼어요.' },
         ]);
       }
     };
@@ -119,7 +147,7 @@ export default function TutorChatModal({ session, result: resultOverride }) {
       active = false;
       ws.close();
     };
-  }, [isOpen, result?.id]);
+  }, [isOpen, result?.id, connectAttempt]);
 
   const send = () => {
     const text = question.trim();
@@ -150,155 +178,133 @@ export default function TutorChatModal({ session, result: resultOverride }) {
     return '나';
   };
 
-  const inputDisabled = !result || status !== 'open' || waiting;
+  const sendDisabled = !result || status !== 'open' || waiting;
   const inputStatus = !result
-    ? { tone: 'info', text: '채점 결과가 있어야 Tutor에게 질문할 수 있어요.' }
-    : status === 'connecting'
-      ? { tone: 'info', text: 'Tutor Chat에 연결하는 중이라 입력할 수 없어요.' }
-      : status === 'error'
-        ? {
-            tone: 'error',
-            text: 'Tutor Chat 연결에 실패해 입력할 수 없어요. 모달을 닫고 다시 열어보세요.',
-          }
-        : status === 'closed'
-          ? {
-              tone: 'error',
-              text: 'Tutor Chat 연결이 종료되어 입력할 수 없어요. 모달을 닫고 다시 열어보세요.',
-            }
-          : status === 'idle'
-            ? { tone: 'info', text: 'Tutor Chat 연결을 준비하는 중이에요.' }
-            : waiting
-              ? { tone: 'busy', text: 'Tutor가 답변을 작성하는 동안 잠시 기다려주세요.' }
-              : null;
-  const placeholder = !result
-    ? '답안을 채점한 뒤 질문할 수 있어요'
-    : status === 'connecting'
-      ? '연결하는 중...'
-      : status === 'error'
-        ? '연결에 실패해 질문할 수 없어요'
-        : status === 'closed'
-          ? '연결이 종료되어 질문할 수 없어요'
-          : waiting
-            ? 'Tutor가 답변을 작성 중입니다…'
-            : 'Tutor에게 질문하기';
+    ? { tone: 'info', text: '채점 결과가 있어야 튜터에게 질문할 수 있어요.' }
+    : status === 'closed'
+      ? { tone: 'error', text: '튜터와 연결이 끊겼어요. 쓰던 질문은 그대로 있어요.' }
+      : status === 'open'
+        ? null
+        : { tone: 'info', text: '튜터에게 연결하는 중이에요.' };
+  const placeholder = result
+    ? '예: 근거 점수가 왜 3점인가요?'
+    : '답안을 채점한 뒤 질문할 수 있어요';
 
   return (
     <>
       <button
         type="button"
-        className={`tutor-chat-fab ${showPrompt && !isOpen ? 'is-active' : ''}`}
+        className="tutor-chat-fab"
         onClick={() => {
           setShowPrompt(false);
           setIsOpen(true);
         }}
-        aria-label="Tutor Chat 열기"
-        title="Tutor Chat"
       >
-        <span aria-hidden="true">✦</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 5h16v11H11l-5 4v-4H4z" />
+        </svg>
+        튜터에게 질문
       </button>
       {showPrompt && !isOpen && (
-        <aside className="tutor-chat-prompt" role="status" aria-live="polite">
+        <aside className="tutor-chat-prompt" role="status">
           <button
             type="button"
             className="tutor-chat-prompt-close"
             onClick={() => setShowPrompt(false)}
-            aria-label="Tutor Chat 안내 닫기"
+            aria-label="튜터 안내 닫기"
           >
             ×
           </button>
-          <strong>
-            {isFreshResult ? '채점 결과가 나왔어요!' : '이 결과를 다시 살펴보고 계시군요!'}
-          </strong>
-          <p>
-            {isFreshResult
-              ? '궁금한 점이 있으면 Tutor에게 편하게 물어보세요. 제가 같이 살펴볼게요 😊'
-              : '궁금한 점은 Tutor에게 편하게 물어보세요. 이 답안을 함께 다시 살펴볼게요 😊'}
-          </p>
+          <strong>채점 결과가 나왔어요</strong>
+          <p>점수나 첨삭에서 궁금한 점을 튜터에게 바로 물어볼 수 있어요.</p>
           <Link to="/weekly-reports" onClick={() => setShowPrompt(false)}>
             주간 리포트에서 맞춤 연습 문제도 확인해보세요 →
           </Link>
         </aside>
       )}
       {isOpen && (
-        <div className="tutor-chat-modal" role="dialog" aria-modal="true" aria-label="Tutor Chat">
-          <button
-            type="button"
-            className="tutor-chat-backdrop"
-            aria-label="Tutor Chat 닫기"
-            onClick={() => setIsOpen(false)}
-          />
-          <section className="tutor-chat-card">
-            <header className="tutor-chat-header">
-              <div>
-                <strong>Tutor Chat</strong>
-                <span>
-                  {result
-                    ? '채점 결과를 바탕으로 답변합니다.'
-                    : '채점 후 상세 피드백을 받을 수 있습니다.'}
-                </span>
-              </div>
-              <button className="ghost-btn" onClick={() => setIsOpen(false)}>
-                닫기 ✕
-              </button>
-            </header>
-            <div className="chat-messages">
-              {status === 'connecting' && <div className="chat-loading">연결하는 중...</div>}
-              {status === 'error' && (
-                <div className="chat-loading chat-loading-error">
-                  연결에 실패했어요. 잠시 후 다시 시도해주세요.
-                </div>
-              )}
-              {messages.map((message, index) => (
-                <div
-                  className={`chat-box ${boxClass(message.role)}`}
-                  key={message.id ?? `${message.role}-${index}`}
-                >
-                  <div className={`chat-badge ${badgeClass(message.role)}`}>
-                    {badgeLabel(message.role)}
-                  </div>
-                  <div className="chat-msg">
-                    {message.text}
-                    {message.streaming && <span className="chat-caret" />}
-                  </div>
-                </div>
-              ))}
-              {waiting && (
-                <div className="chat-box chat-assistant">
-                  <div className="chat-badge assistant">AI</div>
-                  <div className="chat-msg chat-typing-msg">
-                    Tutor가 답변을 생각하고 있어요
-                    <span className="typing-dots">
-                      <span>.</span>
-                      <span>.</span>
-                      <span>.</span>
-                    </span>
-                  </div>
-                </div>
-              )}
-              <div ref={messagesEndRef} />
+        <TutorDialog onClose={() => setIsOpen(false)}>
+          <header className="tutor-chat-header">
+            <div>
+              <strong>튜터와 대화</strong>
+              <span>
+                {result
+                  ? '채점 결과를 바탕으로 답변합니다.'
+                  : '채점 후 상세 피드백을 받을 수 있습니다.'}
+              </span>
             </div>
-            {inputStatus && (
-              <p
-                className={`chat-input-status chat-input-status-${inputStatus.tone}`}
-                role="status"
+            <button className="ghost-btn" onClick={() => setIsOpen(false)}>
+              닫기 ✕
+            </button>
+          </header>
+          <div className="chat-messages">
+            {messages.map((message, index) => (
+              <div
+                className={`chat-box ${boxClass(message.role)}`}
+                key={message.id ?? `${message.role}-${index}`}
               >
-                {inputStatus.text}
-              </p>
+                <div className={`chat-badge ${badgeClass(message.role)}`}>
+                  {badgeLabel(message.role)}
+                </div>
+                <div className="chat-msg">
+                  {message.text}
+                  {message.streaming && <span className="chat-caret" />}
+                </div>
+              </div>
+            ))}
+            {waiting && (
+              <div className="chat-box chat-assistant">
+                <div className="chat-badge assistant">AI</div>
+                <div className="chat-msg chat-typing-msg">
+                  튜터가 답변을 생각하고 있어요
+                  <span className="typing-dots">
+                    <span>.</span>
+                    <span>.</span>
+                    <span>.</span>
+                  </span>
+                </div>
+              </div>
             )}
-            <div className="chat-input-wrap">
-              <input
-                value={question}
-                onChange={(event) => setQuestion(event.target.value)}
-                onKeyDown={(event) => event.key === 'Enter' && send()}
-                placeholder={placeholder}
-                disabled={inputDisabled}
-              />
-              <button className="primary-btn small-btn" disabled={inputDisabled} onClick={send}>
-                전송
-              </button>
+            <div ref={messagesEndRef} />
+          </div>
+          {inputStatus && (
+            <div
+              className={`chat-input-status chat-input-status-${inputStatus.tone}`}
+              role="status"
+            >
+              <span>{inputStatus.text}</span>
+              {status === 'closed' && (
+                <button
+                  type="button"
+                  className="ghost-btn"
+                  onClick={() => setConnectAttempt((count) => count + 1)}
+                >
+                  다시 연결
+                </button>
+              )}
             </div>
-          </section>
-        </div>
+          )}
+          <div className="chat-input-wrap">
+            <input
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              onKeyDown={(event) =>
+                event.key === 'Enter' && !event.nativeEvent.isComposing && send()
+              }
+              placeholder={placeholder}
+              aria-label="튜터에게 질문"
+              data-autofocus
+              disabled={!result}
+            />
+            <button
+              className="primary-btn small-btn"
+              disabled={sendDisabled || !question.trim()}
+              onClick={send}
+            >
+              전송
+            </button>
+          </div>
+        </TutorDialog>
       )}
     </>
   );

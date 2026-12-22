@@ -18,6 +18,7 @@ export default function CustomProblemForm({
 }) {
   const [form, setForm] = useState(createInitialForm);
   const [status, setStatus] = useState('');
+  const [creating, setCreating] = useState(false);
   const [showMyProblems, setShowMyProblems] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [searching, setSearching] = useState(false);
@@ -41,6 +42,7 @@ export default function CustomProblemForm({
   const create = async () => {
     if (!form.title.trim() || !form.content.trim())
       return setStatus('문제 제목과 본문을 입력하세요.');
+    setCreating(true);
     try {
       const created = await onCreate(form);
       if (created === false) return;
@@ -48,6 +50,8 @@ export default function CustomProblemForm({
       setStatus('');
     } catch (err) {
       setStatus(err.message || '문제 저장에 실패했습니다.');
+    } finally {
+      setCreating(false);
     }
   };
   const search = async () => {
@@ -75,29 +79,36 @@ export default function CustomProblemForm({
         <div>
           <div className="label-title">문제 직접 입력</div>
           <div className="label-sub">
-            문제와 채점 기준을 직접 입력하거나 샘플 AI로 생성할 수 있습니다.
+            문제를 붙여 넣으면 채점 기준은 AI가 초안을 만들어 줘요. 고쳐서 저장하세요.
           </div>
         </div>
         <button className="ghost-btn" onClick={() => setShowMyProblems(true)}>
-          직접 입력한 문제 목록
+          내 문제 목록
         </button>
       </div>
 
       <div className="recommend-box">
-        <label className="field-label">키워드별 추천 문제</label>
+        <label className="field-label" htmlFor="recommend-keyword">
+          키워드로 추천 문제 찾기
+        </label>
         <div className="recommend-input-row">
           <input
+            id="recommend-keyword"
             className="select-input"
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && search()}
+            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && search()}
             placeholder="예: 동물원, 인공지능, 탄소세..."
           />
           <button type="button" className="ghost-btn" disabled={searching} onClick={search}>
             {searching ? '검색 중...' : '검색'}
           </button>
         </div>
-        {recommendError && <div className="recommend-error">{recommendError}</div>}
+        {recommendError && (
+          <div className="recommend-error" role="alert">
+            {recommendError}
+          </div>
+        )}
         {recommendResult && recommendResult.matches.length > 0 && (
           <div className="problem-list recommend-list">
             {recommendResult.matches.map((item) => (
@@ -132,32 +143,40 @@ export default function CustomProblemForm({
         )}
       </div>
 
-      <label className="field-label">문제 제목</label>
+      <label className="field-label" htmlFor="custom-title">
+        문제 제목
+      </label>
       <input
+        id="custom-title"
         className="select-input"
         value={form.title}
         onChange={(e) => patch('title', e.target.value)}
         placeholder="예: SNS 알고리즘 규제 찬반"
       />
-      <label className="field-label">문제 본문 / 제시문</label>
+      <label className="field-label" htmlFor="custom-content">
+        문제 본문 / 제시문
+      </label>
       <textarea
+        id="custom-content"
         className="custom-textarea"
         value={form.content}
         onChange={(e) => patch('content', e.target.value)}
         placeholder="문제(발문)와 제시문을 입력하세요."
       />
       <div className="rubric-row">
-        <label className="field-label">채점 기준</label>
+        <div className="field-label">채점 기준</div>
         <button type="button" className="ghost-btn" onClick={generate} disabled={generatingRubric}>
-          {generatingRubric ? '생성 중...' : 'AI로 채점기준 생성'}
+          {generatingRubric ? '생성 중...' : 'AI로 채점 기준 만들기'}
         </button>
       </div>
       <div className="rubric-editor">
         <RubricItems items={form.rubrics} onChange={(rubrics) => patch('rubrics', rubrics)} />
       </div>
-      <div className="session-status">{status}</div>
-      <button type="button" className="primary-btn full-width" onClick={create}>
-        문제 저장
+      <div className="session-status" role="status">
+        {status}
+      </div>
+      <button type="button" className="primary-btn full-width" onClick={create} disabled={creating}>
+        {creating ? '저장 중...' : '저장하고 답안 쓰기'}
       </button>
       {showMyProblems && (
         <MyProblemsModal

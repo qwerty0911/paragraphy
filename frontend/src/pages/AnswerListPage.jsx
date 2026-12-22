@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useConfirm } from '../components/ConfirmDialog';
 import EmptyState from '../components/EmptyState';
 import { formatWrittenAt } from '../utils/formatters';
 import SessionLoading from '../components/SessionLoading';
@@ -14,14 +15,22 @@ export default function AnswerListPage({ user, session, onLoad, onDelete }) {
     sessionId,
     onLoad,
   });
+  const confirm = useConfirm();
   const [deletingId, setDeletingId] = useState(null);
   if (!isCurrentSession) return <SessionLoading error={loadError} onRetry={loadCurrentSession} />;
 
-  const removeAnswer = async (answerId) => {
-    if (!window.confirm('이 답안을 삭제할까요? 채점 결과와 대화 기록도 함께 삭제됩니다.')) return;
-    setDeletingId(answerId);
+  const removeAnswer = async (answer) => {
+    if (
+      !(await confirm({
+        title: `${answer.name} 답안을 삭제할까요?`,
+        description: '채점 결과와 튜터 대화도 함께 삭제되고, 되돌릴 수 없어요.',
+        confirmLabel: '답안 삭제',
+      }))
+    )
+      return;
+    setDeletingId(answer.id);
     try {
-      await onDelete(sessionId, answerId);
+      await onDelete(sessionId, answer.id);
     } finally {
       setDeletingId(null);
     }
@@ -46,7 +55,7 @@ export default function AnswerListPage({ user, session, onLoad, onDelete }) {
             navigate(`/sessions/${sessionId}`, { state: { startNew: session.answerSubmitted } })
           }
         >
-          이어서 답안 작성
+          {session.answerSubmitted ? '새 답안 쓰기' : '이어 쓰기'}
         </button>
       </header>
       <div className="history-list">
@@ -66,7 +75,7 @@ export default function AnswerListPage({ user, session, onLoad, onDelete }) {
               <button
                 className="ghost-btn round-delete-btn"
                 disabled={deletingId === item.id}
-                onClick={() => removeAnswer(item.id)}
+                onClick={() => removeAnswer(item)}
               >
                 {deletingId === item.id ? '삭제 중...' : '답안 삭제'}
               </button>

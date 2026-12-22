@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useConfirm } from './ConfirmDialog';
 
 const NATIONAL_KOREAN_LANGUAGE_INSTITUTE = '국립국어원';
 
@@ -48,6 +49,7 @@ export default function ProblemPicker({
   onRefresh,
   onDelete,
 }) {
+  const confirm = useConfirm();
   const [deletingId, setDeletingId] = useState(null);
   const [filter, setFilter] = useState(ALL);
   const [query, setQuery] = useState('');
@@ -73,9 +75,11 @@ export default function ProblemPicker({
   const removeProblem = async (event, problem) => {
     event.stopPropagation();
     if (
-      !window.confirm(
-        '정말 삭제하시겠습니까?\n이 문제로 작성한 답안과 채점 결과도 함께 삭제됩니다.',
-      )
+      !(await confirm({
+        title: '이 문제를 삭제할까요?',
+        description: `‘${problem.title}’로 쓴 답안과 채점 결과도 함께 삭제되고, 되돌릴 수 없어요.`,
+        confirmLabel: '문제 삭제',
+      }))
     )
       return;
     setDeletingId(problem.id);
@@ -93,7 +97,7 @@ export default function ProblemPicker({
     return (
       <article
         key={problem.id}
-        className={`problem-tile ${selectedId === problem.id ? 'selected' : ''} ${personalized ? 'personalized' : ''}`}
+        className={`problem-tile ${selectedId === problem.id ? 'selected' : ''} ${personalized ? 'personalized' : ''} ${deletable ? 'deletable' : ''}`}
       >
         <button type="button" className="problem-tile-main" onClick={() => onSelect(problem)}>
           <span className="problem-tile-top">
@@ -181,7 +185,7 @@ export default function ProblemPicker({
         <div className="picker-empty">
           {problems.length
             ? '조건에 맞는 문제가 없어요. 검색어나 필터를 바꿔 보세요.'
-            : '문제를 불러오는 중이에요.'}
+            : '등록된 문제가 아직 없어요.'}
         </div>
       )}
     </div>

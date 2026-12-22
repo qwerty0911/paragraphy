@@ -44,10 +44,7 @@ export default function ResultPanel({
         </div>
         <div className={`tab-panel ${tab === 'proof' ? 'active' : ''}`}>
           {!result ? (
-            <div className="proof-box">
-              <div className="proof-tag">정보</div>
-              <div className="proof-text">채점 후 문법 및 첨삭 항목이 표시됩니다.</div>
-            </div>
+            <div className="panel-empty">채점하면 고쳐 쓸 문장을 여기에서 볼 수 있어요.</div>
           ) : (
             <ProofList
               errors={result.errors}

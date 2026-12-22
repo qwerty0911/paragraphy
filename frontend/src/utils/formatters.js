@@ -7,7 +7,7 @@ export function formatWrittenAt(iso) {
   const d = pad(date.getDate());
   const h = pad(date.getHours());
   const min = pad(date.getMinutes());
-  return `(${y}-${m}-${d}, ${h}:${min} 작성)`;
+  return `${y}. ${m}. ${d}. ${h}:${min} 작성`;
 }
 
 export function formatCreatedAt(value) {

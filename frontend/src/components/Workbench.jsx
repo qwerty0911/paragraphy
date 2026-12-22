@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { draftKey, readDraft, removeDraft, writeDraft } from '../utils/drafts';
+import { formatWrittenAt } from '../utils/formatters';
 import AnnotatedAnswer from './AnnotatedAnswer';
 import EmptyState from './EmptyState';
 import ResultPanel from './ResultPanel';
@@ -13,6 +15,8 @@ const initialMode = (session, readOnly, forceEdit, startNew) => {
 };
 
 export default function Workbench({
+  userId,
+  gradingBusy = false,
   problem,
   session,
   onSave,
@@ -33,6 +37,12 @@ export default function Workbench({
   const answerName = answerOverride?.name ?? session?.answerName ?? '';
   const [answer, setAnswer] = useState(startNew ? '' : answerValue);
   const [name, setName] = useState(startNew || forceEdit ? '' : answerName);
+  // 마지막으로 저장된 내용. 지금 글과 다르면 저장하지 않은 상태다.
+  const [baseline, setBaseline] = useState({ answer, name });
+  // 지금 글을 어느 초안에 보관할지. 화면을 다 맞춘 뒤에만 정해져서, 여는 도중에 초안을 지우지 않는다.
+  const [openedDraftKey, setOpenedDraftKey] = useState(null);
+  const [restored, setRestored] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [showRubric, setShowRubric] = useState(false);
   const [showProblem, setShowProblem] = useState(false);
   const [showAnswer, setShowAnswer] = useState(true);
@@ -41,7 +51,6 @@ export default function Workbench({
   const [mode, setMode] = useState(() => initialMode(session, readOnly, forceEdit, startNew));
   const [selectedCorrectionIndex, setSelectedCorrectionIndex] = useState(null);
   const [proofFocusId, setProofFocusId] = useState(0);
-  const startedNewRoundRef = useRef(false);
   const latestResult = resultOverride === undefined ? session?.results.at(-1) : resultOverride;
   const editable = mode !== 'view';
   const pendingNewRound = mode === 'new';
@@ -56,27 +65,69 @@ export default function Workbench({
     ? (session?.results ?? []).findIndex((item) => item.id === result.id)
     : -1;
   const previousResult = resultIndex > 0 ? session.results[resultIndex - 1] : null;
-  useEffect(() => {
-    if (startNew && !startedNewRoundRef.current) {
-      startedNewRoundRef.current = true;
-      setAnswer('');
-      setName('');
-      setSaved('');
-      setMode('new');
-      setShowProblem(false);
-      setShowAnswer(true);
-      setSelectedCorrectionIndex(null);
-      return;
-    }
-    if (!startNew) startedNewRoundRef.current = false;
-    setAnswer(startNew ? '' : answerValue);
-    setName(startNew || forceEdit ? '' : answerName);
+  // 고치거나 새로 쓰는 답안마다 따로 보관한다. 채점된 답안을 고치던 글은 그 답안 화면으로 돌아가 잇는다.
+  const editingAnswerId = answerOverride?.id ?? session?.answerId ?? null;
+  const draftKeyFor = (nextMode) =>
+    draftKey(userId, session?.id, nextMode === 'new' ? null : editingAnswerId);
+  const currentDraftKey = draftKeyFor(mode);
+  const isDirty =
+    editable &&
+    (answer !== baseline.answer || name !== baseline.name) &&
+    (mode !== 'new' || Boolean(answer.trim() || name.trim()));
+
+  // 화면을 열거나 모드를 바꿀 때 한 번에 맞춘다. 저장하지 않고 떠났던 글이 있으면 되살린다.
+  const openMode = (nextMode) => {
+    const base = {
+      answer: nextMode === 'new' ? '' : answerValue,
+      // 채점된 답안을 고치면 다음 회차가 되므로 이름을 비워 둔다.
+      name: nextMode === 'new' || nextMode === 'edit-next' ? '' : answerName,
+    };
+    const resolvedMode = nextMode === 'edit-next' ? 'edit' : nextMode;
+    const draft = resolvedMode === 'view' ? null : readDraft(draftKeyFor(resolvedMode));
+    setBaseline(base);
+    setAnswer(draft?.answer ?? base.answer);
+    setName(draft?.name ?? base.name);
+    setRestored(Boolean(draft));
+    setOpenedDraftKey(draftKeyFor(resolvedMode));
     setSaved('');
-    setMode(initialMode(session, readOnly, forceEdit, startNew));
+    setMode(resolvedMode);
     setShowProblem(false);
     setShowAnswer(true);
     setSelectedCorrectionIndex(null);
+  };
+  useEffect(() => {
+    openMode(
+      forceEdit && !readOnly ? 'edit-next' : initialMode(session, readOnly, forceEdit, startNew),
+    );
   }, [session?.id, answerOverride?.id, readOnly, forceEdit, startNew]);
+  useEffect(() => {
+    if (!editable || openedDraftKey !== currentDraftKey) return;
+    if (!isDirty) {
+      removeDraft(currentDraftKey);
+      return;
+    }
+    const continuesSaved = mode === 'edit' && !forceEdit && !session?.answerSubmitted;
+    writeDraft(currentDraftKey, {
+      answer,
+      name,
+      title: problem?.title ?? '',
+      sessionId: session?.id,
+      problemId: problem?.id,
+      answerId: mode === 'new' ? null : editingAnswerId,
+      path:
+        mode === 'new' || continuesSaved
+          ? `/sessions/${session?.id}`
+          : `/history/${session?.id}/answers/${editingAnswerId}`,
+      state: mode === 'new' ? { startNew: true } : continuesSaved ? null : { edit: true },
+    });
+  }, [answer, name, mode, isDirty, currentDraftKey, openedDraftKey]);
+  // 탭을 닫으면 보관한 글도 사라지므로 브라우저가 한 번 더 묻게 한다.
+  useEffect(() => {
+    if (!isDirty) return undefined;
+    const warn = (event) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isDirty]);
   useEffect(() => {
     onNewAnswerStateChange?.(mode === 'new');
   }, [mode, onNewAnswerStateChange]);
@@ -94,40 +145,57 @@ export default function Workbench({
       onNewAnswer();
       return;
     }
-    setAnswer('');
-    setName('');
-    setSaved('');
-    setShowProblem(false);
-    setShowAnswer(true);
-    setMode('new');
+    openMode('new');
   };
   const editAnswer = () => {
     if (onEditAnswer) {
       onEditAnswer();
       return;
     }
-    setName('');
-    setSaved('');
+    openMode('edit-next');
+  };
+  // 저장이 끝난 글은 더 보관하지 않는다. 다음 저장은 방금 만든 답안에 덮어쓴다.
+  const markSaved = (savedSession) => {
+    removeDraft(currentDraftKey);
+    const savedName = savedSession?.answerName ?? name;
+    setBaseline({ answer, name: savedName });
+    setName(savedName);
+    setRestored(false);
+    setOpenedDraftKey(
+      draftKey(userId, session?.id, answerOverride?.id ?? savedSession?.answerId ?? null),
+    );
     setMode('edit');
   };
+  const discardRestored = () => {
+    setAnswer(baseline.answer);
+    setName(baseline.name);
+    setRestored(false);
+  };
   const save = async () => {
+    setSaving(true);
     try {
       const savedSession = await onSave(answer, { createNew: savesAsNewRound, name });
+      markSaved(savedSession);
       onSaveComplete?.(savedSession);
-      setMode('edit');
       setSaved('임시 저장되었습니다.');
       setTimeout(() => setSaved(''), 2200);
     } catch (err) {
       setSaved(err.message || '임시 저장에 실패했습니다.');
+    } finally {
+      setSaving(false);
     }
   };
   const grade = async () => {
     setGrading(true);
+    setSaved('');
+    const startedAt = window.location.pathname;
     try {
       const savedSession = await onSave(answer, { createNew: savesAsNewRound, name });
       // 저장은 끝났으니, 채점이 실패해 다시 눌러도 새 회차를 또 만들지 않고 같은 답안을 쓴다.
-      setMode('edit');
+      markSaved(savedSession);
       await onGrade(savedSession);
+      // 기다리는 동안 다른 화면으로 갔으면 알림(App)이 결과로 안내한다.
+      if (window.location.pathname !== startedAt) return;
       setMode('view');
       navigate(`/history/${savedSession.id}/answers/${savedSession.answerId}`, {
         replace: true,
@@ -169,6 +237,7 @@ export default function Workbench({
               savesAsNewRound || forceEdit ? '답안 이름 (비워두면 자동으로 N회차)' : '답안 이름'
             }
             aria-label="답안 이름"
+            readOnly={grading}
           />
         )}
         <div className="word-counter">{answer.trim().length}자</div>
@@ -200,6 +269,14 @@ export default function Workbench({
             </span>
           </div>
         )}
+        {editable && restored && (
+          <div className="new-round-notice" role="status">
+            <span>저장하지 않고 나갔던 글을 되살렸어요.</span>
+            <button type="button" className="ghost-btn" onClick={discardRestored}>
+              {mode === 'new' ? '지우고 새로 쓰기' : '저장된 답안으로 되돌리기'}
+            </button>
+          </div>
+        )}
         <div className="highlight-wrap">
           {!editable && result ? (
             <AnnotatedAnswer
@@ -217,18 +294,30 @@ export default function Workbench({
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
               placeholder="여기에 답안을 작성하세요."
+              aria-label="답안"
+              readOnly={grading}
               spellCheck="false"
             />
           )}
         </div>
         {editable ? (
           <div className="answer-actions">
-            <span className="save-status">{saved}</span>
-            <button className="ghost-btn" onClick={save}>
-              임시 저장
+            <span className="save-status" role="status">
+              {saved || (isDirty ? '저장하지 않은 내용이 있어요' : '')}
+            </span>
+            <button
+              className="ghost-btn"
+              disabled={saving || grading || !answer.trim()}
+              onClick={save}
+            >
+              {saving ? '저장 중...' : '임시 저장'}
             </button>
-            <button className="primary-btn" disabled={grading || !answer.trim()} onClick={grade}>
-              {grading ? '채점 중...' : '채점 요청'}
+            <button
+              className="primary-btn"
+              disabled={saving || grading || gradingBusy || !answer.trim()}
+              onClick={grade}
+            >
+              {grading || gradingBusy ? '채점 중...' : '채점 요청'}
             </button>
           </div>
         ) : (
@@ -248,7 +337,7 @@ export default function Workbench({
   const detail = (
     <section className="problem-box">
       <div className="problem-header">
-        <div className="problem-title">{problem.title}</div>
+        <h2 className="problem-title">문제</h2>
         <div className="problem-header-actions">
           <button className="ghost-btn" onClick={() => setShowRubric(true)}>
             채점 기준 보기
@@ -271,7 +360,7 @@ export default function Workbench({
           aria-controls="problemBody"
         >
           <span className={`module-chevron ${showProblem ? 'expanded' : ''}`} aria-hidden="true" />
-          <span className="problem-title">문제 보기 · {problem.title}</span>
+          <span className="problem-title">문제 보기</span>
         </button>
         <div className="problem-header-actions">
           <button className="ghost-btn" onClick={() => setShowRubric(true)}>
@@ -290,6 +379,21 @@ export default function Workbench({
   );
   return (
     <>
+      <header className="work-header">
+        <Link className="back-link" to={historyLayout ? `/history/${session?.id}` : '/problems'}>
+          {historyLayout ? '← 답안 목록' : '← 문제 선택'}
+        </Link>
+        <h1 className="work-title">{problem.title}</h1>
+        <p className="page-sub">
+          {[
+            problem.source,
+            historyLayout && answerName,
+            historyLayout && formatWrittenAt(answerOverride?.createdAt),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+      </header>
       <div className="work-columns">
         <section className="column-slot">
           {keepHistoryLayout ? (
