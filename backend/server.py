@@ -12,8 +12,9 @@ from fastapi.responses import JSONResponse
 from shared.errors import AgentError, InputBlockedError
 from sqlmodel import Session
 
+from backend.environment import app_env, production_warnings
 from backend.misc.db_loader import load_problem
-from backend.orm.session import create_db_and_table, db_engine
+from backend.orm.session import DATABASE_URL, create_db_and_table, db_engine
 from backend.routers import (
     admin,
     auth,
@@ -41,6 +42,8 @@ CORS_ORIGIN = [origin.strip() for origin in CORS_ORIGIN if origin.strip()]
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    for message in production_warnings(DATABASE_URL):
+        logger.warning("[APP_ENV=%s] %s", app_env(), message)
     # 1) 스키마를 Alembic 최신 리비전으로 맞추고
     # 2) essay_problems 폴더의 기본 문제를 '없으면 넣기'로 시드한다(중복 없음).
     create_db_and_table()

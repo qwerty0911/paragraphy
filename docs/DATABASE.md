@@ -1,11 +1,13 @@
 # 데이터베이스 (PostgreSQL / Supabase)
 
+> 개발 환경에서 원격 DB 주소를 넣으면 서버가 켜지지 않는다. 개발·운영 분리는 [ENVIRONMENTS.md](ENVIRONMENTS.md) 참고.
+
 `backend/.env` 의 `DATABASE_URL` 한 줄로 DB를 고른다. 코드는 SQLite·PostgreSQL 둘 다 지원한다.
 
 | 용도 | DATABASE_URL |
 |---|---|
 | 로컬 개발 (docker compose 의 `db` 컨테이너, 기본) | `postgresql://paragraphy:paragraphy@db:5432/paragraphy` |
-| 데모/배포 (Supabase) | 대시보드 **Connect → Session pooler** 주소 |
+| 운영 (Supabase, 파이에서만) | 대시보드 **Connect → Session pooler** 주소 |
 | 컨테이너 없이 `uv run` | `postgresql://paragraphy:paragraphy@localhost:5433/paragraphy` |
 | 테스트 | 임시 SQLite (`backend/tests/conftest.py`), `TEST_DATABASE_URL` 로 Postgres 지정 가능 |
 
@@ -33,10 +35,9 @@ Supabase Connect 화면에는 세 가지 주소가 있다.
 `models.py` 를 바꿨다면:
 
 ```bash
-cd backend
-uv run alembic revision --autogenerate -m "무엇을 바꿨는지"
-# 생성된 파일을 열어 확인한 뒤
-uv run alembic upgrade head   # 또는 서버 재시작
+docker compose exec backend alembic revision --autogenerate -m "무엇을 바꿨는지"   # 로컬 DB와 비교
+# 생성된 파일(backend/migrations/versions/)을 열어 확인한 뒤
+docker compose restart backend   # 시작할 때 로컬 DB에 적용된다
 ```
 
 ## 기본 문제 자동 시드

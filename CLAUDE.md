@@ -15,7 +15,7 @@ uv 워크스페이스(Python 3.14) + Vite/React 프론트엔드.
 | `shared/` | backend ↔ agent 공용 입출력 계약 (`shared.schema`, `shared.protocol`) |
 | `frontend/` | Vite + React (react-router, recharts). API 호출은 `src/api/client.js`, 테마는 `src/styles/theme.css` |
 | `essay_problems/` | 기본 논술 문제·채점기준 원본 (서버 시작 시 DB로 시드). 저작권 때문에 **커밋하지 않고** 로컬·서버에만 둔다 |
-| `docs/` | `DATABASE.md`, `OAUTH.md`, `DEMO.md`, `DEPLOY_PI.md`(라즈베리파이 배포, `docker-compose.prod.yml`) |
+| `docs/` | `DATABASE.md`, `OAUTH.md`, `DEMO.md`, `ENVIRONMENTS.md`(개발·운영 분리), `DEPLOY_PI.md`(라즈베리파이 배포, `docker-compose.prod.yml`) |
 
 ## 실행
 
@@ -46,7 +46,8 @@ cd frontend && npm ci && npm run build
 
 ## 데이터베이스
 
-- `backend/.env`의 `DATABASE_URL` 하나로 SQLite / 로컬 Postgres(`db` 컨테이너) / Supabase(Session pooler)를 전환한다. compose에서 덮어쓰지 않는다.
+- **개발과 운영은 분리한다** (`docs/ENVIRONMENTS.md`). 개발(Mac)은 로컬 Postgres(`db` 컨테이너), 운영(파이)은 Supabase. 주소는 각자의 `backend/.env` `DATABASE_URL`에 넣고 compose에서 덮어쓰지 않는다.
+- `APP_ENV`는 compose가 정한다(`docker-compose.yml`=development, `docker-compose.prod.yml`=production). 개발에서 원격 DB에 붙으려 하면 서버·워커·Alembic이 멈춘다(`backend/src/backend/environment.py`). 이 장치를 우회하는 설정(`ALLOW_REMOTE_DB`)을 `.env`에 넣지 않는다.
 - **스키마 변경은 반드시 Alembic 마이그레이션으로.** `models.py`를 고쳤으면 `backend/`에서
   `uv run alembic revision --autogenerate -m "설명"` 후 생성된 파일을 검토한다. 서버 시작 시 `upgrade head`가 자동 실행된다.
 - 앱은 KST naive datetime을 저장한다 (Postgres 세션은 `SET TIME ZONE Asia/Seoul`).

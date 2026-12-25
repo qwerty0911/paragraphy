@@ -63,8 +63,8 @@ scp -r agent/chroma_data pi@<파이IP>:~/paragraphy/agent/    # 맥에 있을 �
 
 `agent/.env`(OpenAI 키, 모델명, Langfuse 키)는 맥과 같으면 그대로 둔다.
 
-> 맥 개발 환경의 `DATABASE_URL`도 Supabase를 보고 있으면 맥과 파이가 같은 DB를 쓰고,
-> 주간 리포트 메일 스케줄러가 양쪽에서 돈다. 맥은 로컬 `db` 컨테이너 주소로 돌려 두는 걸 권장한다.
+> 맥은 로컬 `db` 컨테이너를 쓴다. 개발용 compose는 Supabase 주소가 들어 있으면 켜지지 않는다.
+> 운영 값의 전체 예시는 `backend/.env.production.example`, 분리 기준은 [ENVIRONMENTS.md](ENVIRONMENTS.md).
 
 ## 3. 실행
 
