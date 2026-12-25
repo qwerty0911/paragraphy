@@ -35,13 +35,15 @@ services:
       - ./essay_problems:/app/essay_problems
     env_file:
       # DATABASE_URL 은 backend/.env 에서 정한다.
-      #   로컬 컨테이너: postgresql://paragraphy:paragraphy@db:5432/paragraphy
-      #   Supabase:     Connect 화면의 Session pooler 주소
+      #   postgresql://paragraphy:paragraphy@db:5432/paragraphy
       - path: ./backend/.env
         required: false
       - path: ./agent/.env
         required: false
     environment:
+      # 개발 환경. 원격 DB(운영 Supabase)에 붙으려 하면 켜지지 않는다 (docs/ENVIRONMENTS.md).
+      - APP_ENV=development
+      - LANGFUSE_TRACING_ENVIRONMENT=development
       - PYTHONUNBUFFERED=1
       - PROBLEM_PATH=/app/essay_problems
       # 채점 작업 큐. 비우면 API 프로세스 안의 메모리 큐로 돈다 (docs/GRADING_QUEUE.md).
@@ -71,6 +73,9 @@ services:
       - path: ./agent/.env
         required: false
     environment:
+      # 개발 환경. 원격 DB(운영 Supabase)에 붙으려 하면 켜지지 않는다 (docs/ENVIRONMENTS.md).
+      - APP_ENV=development
+      - LANGFUSE_TRACING_ENVIRONMENT=development
       - PYTHONUNBUFFERED=1
       - REDIS_URL=redis://redis:6379/0
     depends_on:

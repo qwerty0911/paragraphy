@@ -18,6 +18,7 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine, make_url
 from sqlmodel import Session, create_engine
 
+from backend.environment import ensure_database_allowed, is_remote_database
 from backend.orm.models import *  # Alembic/SQLModel 메타데이터 등록
 
 load_dotenv()
@@ -26,9 +27,6 @@ load_dotenv()
 # Postgres 세션 시간대를 KST로 맞춰야 SQLite와 같은 값(한국 시각)이 저장되고
 # 기간 조회(주간 리포트 등)도 같은 결과가 나온다.
 DB_TIMEZONE = "Asia/Seoul"
-
-# docker compose 안의 db 서비스, 내 컴퓨터, 유닉스 소켓(host 없음)은 SSL 없이 붙는다.
-_LOCAL_HOSTS = {None, "", "localhost", "127.0.0.1", "::1", "db"}
 
 
 def normalize_database_url(url: str | None) -> str:
@@ -45,6 +43,8 @@ def normalize_database_url(url: str | None) -> str:
 
 
 def build_engine(url: str) -> Engine:
+    # 서버·워커·Alembic·이전 스크립트가 모두 여기를 지나므로 이 한 곳에서 막는다.
+    ensure_database_allowed(url)
     backend_name = make_url(url).get_backend_name()
 
     if backend_name == "sqlite":
@@ -56,7 +56,7 @@ def build_engine(url: str) -> Engine:
     if (
         backend_name == "postgresql"
         and "sslmode" not in parsed.query
-        and parsed.host not in _LOCAL_HOSTS
+        and is_remote_database(url)
     ):
         # 클라우드 DB(Supabase 등)는 암호화 연결을 강제한다.
         connect_args["sslmode"] = "require"

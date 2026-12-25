@@ -237,6 +237,7 @@ cd frontend && npm ci && npm run build
 | --- | --- |
 | [agent/README.md](agent/README.md) | 에이전트 구조, 채점 모델 벤치마크, RAG 평가, Langfuse |
 | [docs/OAUTH.md](docs/OAUTH.md) | Google OAuth(PKCE) 흐름과 설정 |
+| [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md) | 개발·운영 환경 분리, 환경별 설정, 운영 DB 보호 장치 |
 | [docs/DATABASE.md](docs/DATABASE.md) | Postgres·Supabase 설정, Alembic, 시드, 데이터 이전 |
 | [docs/AI_USAGE.md](docs/AI_USAGE.md) | AI 사용량 미터링과 일일 한도 |
 | [docs/GRADING_SSE.md](docs/GRADING_SSE.md) | 채점 진행 상황 SSE |

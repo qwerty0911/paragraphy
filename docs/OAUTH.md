@@ -28,9 +28,9 @@
    **테스트 사용자**에 등록한 Google 계정만 로그인할 수 있다. 데모를 누구나 쓰게 하려면
    "앱 게시"를 누른다(`openid email profile` 범위만 쓰므로 별도 심사 없이 게시 가능).
 4. **클라이언트(Clients) → 클라이언트 만들기**: 애플리케이션 유형 **웹 애플리케이션**.
-   - 승인된 리디렉션 URI에 아래를 모두 추가한다.
-     - 로컬: `http://localhost:5173/api/auth/oauth/google/callback`
-     - 데모: `https://<데모 주소>/api/auth/oauth/google/callback`
+   개발용과 운영용을 **따로** 만들고, 승인된 리디렉션 URI를 각각 하나씩만 등록한다.
+     - 개발용: `http://localhost:5173/api/auth/oauth/google/callback`
+     - 운영용: `https://<공개 주소>/api/auth/oauth/google/callback`
 5. 만들어진 **클라이언트 ID / 클라이언트 보안 비밀번호**를 복사한다.
 
 > Google은 `localhost`가 아니면 https 주소만 허용한다. 주소가 매번 바뀌는 Quick Tunnel은

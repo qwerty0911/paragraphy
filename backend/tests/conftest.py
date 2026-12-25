@@ -14,6 +14,7 @@ _DB_DIR = Path(tempfile.mkdtemp(prefix="paragraphy-test-"))
 os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL") or (
     f"sqlite:///{_DB_DIR / 'test.db'}"
 )
+os.environ["APP_ENV"] = "development"
 # 기출문제 원본은 저장소에 없으므로 테스트용으로 직접 쓴 문제를 시드한다.
 os.environ["PROBLEM_PATH"] = str(Path(__file__).parent / "fixtures" / "essay_problems")
 # 개발용 .env가 테스트에 섞이면 결과가 달라지고, 테스트가 실제 외부 서비스로 나갈 수 있다.
