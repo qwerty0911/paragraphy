@@ -72,7 +72,7 @@ def _grade_at(client, graded_at) -> UUID:
 
 
 def test_one_users_db_error_does_not_stop_the_batch(client, monkeypatch):
-    start, end = datetime(2025, 3, 3, 12), datetime(2025, 3, 10, 12)  # noqa: DTZ001 - 앱은 KST naive 시각을 쓴다
+    start, end = datetime(2025, 3, 3, 12), datetime(2025, 3, 10, 12)
     users = {_grade_at(client, start + timedelta(days=day)) for day in (0, 1, 2)}
     outside = _grade_at(client, end)
     reached, succeeded = [], []
