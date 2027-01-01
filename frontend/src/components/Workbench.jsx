@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { draftKey, readDraft, removeDraft, writeDraft } from '../utils/drafts';
 import { formatWrittenAt } from '../utils/formatters';
+import { ANSWER_MAX_LENGTH } from '../utils/limits';
 import AnnotatedAnswer from './AnnotatedAnswer';
 import EmptyState from './EmptyState';
 import ResultPanel from './ResultPanel';
@@ -240,7 +241,10 @@ export default function Workbench({
             readOnly={grading}
           />
         )}
-        <div className="word-counter">{answer.trim().length}자</div>
+        <div className="word-counter">
+          {answer.trim().length}자
+          {answer.length > ANSWER_MAX_LENGTH && ` · ${ANSWER_MAX_LENGTH.toLocaleString()}자까지`}
+        </div>
       </div>
       <div
         id="answerBody"

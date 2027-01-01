@@ -25,6 +25,8 @@ from backend.depends import (
     UserUUIDDep,
     ai_metered,
 )
+from backend.errors import GRADING_FAILED, public_detail
+from backend.limits import ensure_gradable_length
 from backend.orm.models import AnalysisSessions, UserAnswers
 from backend.schema.analysis_result.public import AnalysisResultPublic
 from backend.schema.analysis_session.input import (
@@ -263,6 +265,7 @@ async def analysis_answer(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Answer not found.",
         )
+    ensure_gradable_length(user_answer.user_answer)
     res = await agent.run(
         AnalysisRequest(
             user_answer=user_answer.user_answer,
@@ -306,6 +309,7 @@ def analysis_answer_stream(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Answer not found.",
         )
+    ensure_gradable_length(user_answer.user_answer)
     # 한도 초과는 스트림을 열기 전에 HTTP 429로 돌려준다.
     # 요청 세션을 그대로 쓴다. 새 세션을 열면 요청 하나가 커넥션 두 개를 잡고, 동시 요청이
     # 많으면 서로 두 번째 커넥션을 기다리다 풀이 막힌다(부하 테스트에서 확인).
@@ -349,7 +353,9 @@ def analysis_answer_stream(
             yield sse("error", {"status": exc.status_code, "detail": exc.detail})
         except Exception as exc:  # 스트림이 열린 뒤라 HTTP 상태로는 못 알린다
             logger.exception("SSE 채점 실패")
-            yield sse("error", {"status": 500, "detail": f"채점에 실패했어요: {exc}"})
+            yield sse(
+                "error", {"status": 500, "detail": public_detail(exc, GRADING_FAILED)}
+            )
 
     return StreamingResponse(
         events(),

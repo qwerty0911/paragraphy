@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { KEYWORD_MAX_LENGTH } from '../utils/limits';
 import MyProblemsModal from './MyProblemsModal';
 import RubricItems from './RubricItems';
 
@@ -98,6 +99,7 @@ export default function CustomProblemForm({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && search()}
+            maxLength={KEYWORD_MAX_LENGTH}
             placeholder="예: 동물원, 인공지능, 탄소세..."
           />
           <button type="button" className="ghost-btn" disabled={searching} onClick={search}>

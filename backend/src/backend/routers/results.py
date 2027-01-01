@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from typing import Annotated
 from uuid import UUID
 
@@ -24,11 +25,15 @@ from backend.depends import (
     UserUUIDDep,
     ai_metered,
 )
+from backend.errors import TUTOR_FAILED
+from backend.limits import TUTOR_MESSAGE_MAX_LENGTH
 from backend.orm.models import AnalysisResults
 from backend.schema.chat_message.public import ChatMessagePublic
 from backend.services import tutor_chat
 from backend.services.ai_usage import track_ai_request
 from backend.services.tutor_chat import TutorChatError
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/results",
@@ -37,7 +42,7 @@ router = APIRouter(
 
 
 class UserMessage(BaseModel):
-    content: str
+    content: str = Field(max_length=TUTOR_MESSAGE_MAX_LENGTH)
 
 
 class ResultRanking(BaseModel):
@@ -211,6 +216,14 @@ async def chat_with_tutor_ws(
             user_text = await websocket.receive_text()
             if not user_text.strip():
                 continue
+            if len(user_text) > TUTOR_MESSAGE_MAX_LENGTH:
+                await websocket.send_json(
+                    {
+                        "type": "error",
+                        "detail": f"질문은 {TUTOR_MESSAGE_MAX_LENGTH:,}자까지 보낼 수 있어요.",
+                    }
+                )
+                continue
             question = ChatMessage(role="user", content=user_text)
             final_state: TutorChatState | None = None
             question_saved = False
@@ -249,16 +262,13 @@ async def chat_with_tutor_ws(
             except HTTPException as exc:
                 await websocket.send_json({"type": "error", "detail": exc.detail})
                 continue
-            except Exception as exc:  # noqa: BLE001
-                await websocket.send_json(
-                    {"type": "error", "detail": f"응답 생성 실패: {exc}"}
-                )
+            except Exception:
+                logger.exception("튜터 답변 실패")
+                await websocket.send_json({"type": "error", "detail": TUTOR_FAILED})
                 continue
 
             if final_state is None:
-                await websocket.send_json(
-                    {"type": "error", "detail": "응답 생성 실패: 알 수 없는 오류"}
-                )
+                await websocket.send_json({"type": "error", "detail": TUTOR_FAILED})
                 continue
 
             if final_state.blocked:
@@ -270,9 +280,8 @@ async def chat_with_tutor_ws(
                 continue
 
             if final_state.error:
-                await websocket.send_json(
-                    {"type": "error", "detail": f"응답 생성 실패: {final_state.error}"}
-                )
+                logger.error("튜터 답변 실패: %s", final_state.error)
+                await websocket.send_json({"type": "error", "detail": TUTOR_FAILED})
                 continue
 
             reply = final_state.reply

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { api } from '../api/client';
 import useDialog from '../hooks/useDialog';
+import { TUTOR_MESSAGE_MAX_LENGTH } from '../utils/limits';
 import '../styles/TutorChatStatus.css';
 
 const waitingMessage = {
@@ -291,6 +292,7 @@ export default function TutorChatModal({ session, result: resultOverride }) {
               onKeyDown={(event) =>
                 event.key === 'Enter' && !event.nativeEvent.isComposing && send()
               }
+              maxLength={TUTOR_MESSAGE_MAX_LENGTH}
               placeholder={placeholder}
               aria-label="튜터에게 질문"
               data-autofocus

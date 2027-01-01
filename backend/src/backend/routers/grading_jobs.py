@@ -19,6 +19,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from backend.depends import RequestDBDep, UserAnswerDBDep, UserUUIDDep
+from backend.limits import ensure_gradable_length
 from backend.routers.sessions import ValidSessionDep
 from backend.services import ai_usage
 from backend.services.grading import sse
@@ -63,6 +64,7 @@ async def enqueue_grading(
                 raise HTTPException(
                     status.HTTP_404_NOT_FOUND, detail="Answer not found."
                 )
+            ensure_gradable_length(answer.user_answer)
             # 한도 확인 + queued 행. 대기 중인 작업도 한도에 잡힌다. 요청 세션을 그대로
             # 쓴다(새 세션을 열면 요청 하나가 커넥션 두 개를 잡는다).
             row = ai_usage.start_request(

@@ -1,10 +1,16 @@
 from uuid import UUID
 
 from pydantic import BaseModel, Field
-from shared.schema.problem import ProblemContent
+from shared.schema.recommend import RecommendRequest
 
+from backend.limits import (
+    KEYWORD_MAX_LENGTH,
+    MODEL_ANSWER_MAX_LENGTH,
+    PROBLEM_CONTENT_MAX_LENGTH,
+    RUBRIC_MAX_COUNT,
+)
 from backend.orm.models import ProblemBase
-from backend.schema.rubric.input import RubricDraft
+from backend.schema.rubric.input import RubricInput
 
 
 class ProblemCreate(ProblemBase):
@@ -24,5 +30,12 @@ class Criteria(BaseModel):
     year: int | None = None
 
 
-class CustomProblemCreate(ProblemContent):
-    rubrics: list[RubricDraft] = Field(min_length=1)
+class CustomProblemCreate(BaseModel):
+    title: str = Field(max_length=256)
+    content: str = Field(max_length=PROBLEM_CONTENT_MAX_LENGTH)
+    model_answer: str | None = Field(default=None, max_length=MODEL_ANSWER_MAX_LENGTH)
+    rubrics: list[RubricInput] = Field(min_length=1, max_length=RUBRIC_MAX_COUNT)
+
+
+class RecommendInput(RecommendRequest):
+    keyword: str = Field(max_length=KEYWORD_MAX_LENGTH)

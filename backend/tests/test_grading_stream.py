@@ -12,6 +12,7 @@ import pytest
 from agent.usage import UsageCallbackHandler
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
+from shared.errors import InputBlockedError
 from shared.schema.analysis import AnalysisRequest, AnalysisResult
 from shared.schema.grammar import GrammarResult
 from sqlmodel import Session, select
@@ -166,7 +167,7 @@ async def fake_stream(_request):
 
 async def failing_stream(_request):
     yield "stage", "input_checked"
-    raise ValueError("입력 검증에서 차단됨")
+    raise InputBlockedError("입력 검증에서 차단됨")
 
 
 @pytest.fixture

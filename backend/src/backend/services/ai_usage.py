@@ -192,6 +192,13 @@ def ensure_quota(session: Session, user_id: UUID, feature: str = "unknown") -> N
         )
 
 
+def lock_user(session: Session, user_id: UUID) -> None:
+    """커밋할 때까지 사용자 행을 잠근다(``FOR NO KEY UPDATE``라 외래 키 삽입은 막지 않는다)."""
+    session.exec(
+        select(Users.id).where(Users.id == user_id).with_for_update(key_share=True)
+    ).first()
+
+
 def start_request(
     session: Session,
     user_id: UUID,
@@ -206,6 +213,9 @@ def start_request(
     작업을 잔뜩 쌓아 한도를 넘기는 일을 막는다.
     """
     if enforce_quota:
+        # 세고 넣는 사이에 같은 사용자의 다른 요청이 끼어들면 한도를 넘긴다. 사용자 행을
+        # 잠가 한 명의 요청을 줄 세운다(commit 때 풀림). SQLite는 이 잠금을 무시한다.
+        lock_user(session, user_id)
         ensure_quota(session, user_id, feature)
     elif session.get(Users, user_id) is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
