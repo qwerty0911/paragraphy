@@ -1,5 +1,6 @@
 """Endpoints for persisted, LLM-generated weekly skill reports."""
 
+import os
 from email.utils import parseaddr
 from uuid import UUID
 
@@ -29,6 +30,7 @@ from backend.schema.problem.input import ProblemCreate
 from backend.schema.problem.response import ProblemPublicWithRubrics
 from backend.schema.rubric.input import RubricCreate
 from backend.schema.skill_report import UserSkillReportPublic
+from backend.services import ai_usage
 from backend.services.email import render_weekly_report_html, send_weekly_report_email
 from backend.services.weekly_report import (
     create_weekly_report,
@@ -36,6 +38,12 @@ from backend.services.weekly_report import (
 )
 
 router = APIRouter(prefix="/skill-reports", tags=["skill-reports"])
+
+
+def _daily_email_limit() -> int:
+    """한 계정이 하루에 보낼 수 있는 리포트 메일 수. 0 이하이면 끔."""
+    return int(os.getenv("REPORT_EMAIL_DAILY_LIMIT", "").strip() or 5)
+
 
 SKILL_LABELS = {
     "claim": "주장",
@@ -220,6 +228,16 @@ async def email_weekly_skill_report(
     if report.user_id != user_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="리포트에 접근할 수 없습니다."
+        )
+
+    # 받는 주소를 자유롭게 적을 수 있어서, 스팸 발송에 쓰이지 않게 횟수를 묶는다. 실패한 발송도
+    # 센다. 사용자 행을 잠가 동시에 눌러도 한도를 넘지 않는다.
+    limit = _daily_email_limit()
+    ai_usage.lock_user(message_db.session, user_id)
+    if limit > 0 and (message_db.count_since(user_id, ai_usage.today_start()) >= limit):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"리포트 메일은 하루 {limit}번까지 보낼 수 있어요. 내일 다시 시도해 주세요.",
         )
 
     message = message_db.create(

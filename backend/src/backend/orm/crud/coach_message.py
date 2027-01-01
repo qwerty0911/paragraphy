@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlmodel import col, select
+from sqlmodel import col, func, select
 
 from backend.orm.crud._base import CRUDBase
 from backend.orm.models import CoachMessages, CoachMessageStatus
@@ -18,6 +18,12 @@ class CRUDCoachMessage(CRUDBase[CoachMessages, CoachMessageCreate, CoachMessageC
             .where(col(self.model.message_type) == message_type)
         )
         return self.session.exec(statement).first()
+
+    def count_since(self, user_id: UUID, since: datetime) -> int:
+        statement = select(func.count(col(self.model.id))).where(
+            col(self.model.user_id) == user_id, col(self.model.created_at) >= since
+        )
+        return self.session.exec(statement).one()
 
     def mark_sent(self, message_id: UUID, sent_at: datetime) -> CoachMessages | None:
         return self._set_delivery_status(message_id, CoachMessageStatus.SENT, sent_at)

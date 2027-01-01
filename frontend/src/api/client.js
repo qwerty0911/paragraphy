@@ -1,3 +1,5 @@
+import { ANSWER_MAX_LENGTH, PROBLEM_CONTENT_MAX_LENGTH, assertLength } from '../utils/limits';
+
 // 기본값 '/api'는 Vite 프록시를 거쳐 백엔드로 전달된다. 프런트와 API가 같은 주소를
 // 쓰므로 Cloudflare Tunnel 같은 외부 주소 하나로 전체 앱을 열 수 있다.
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
@@ -356,6 +358,7 @@ export const api = {
     return (await request('/problems/')).map(toProblem);
   },
   async generateRubric({ content }) {
+    assertLength(content, PROBLEM_CONTENT_MAX_LENGTH, '문제 본문은');
     const rubrics = await request('/problems/rubric-gen', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -371,6 +374,7 @@ export const api = {
     });
   },
   async createProblem({ title, content, rubrics }) {
+    assertLength(content, PROBLEM_CONTENT_MAX_LENGTH, '문제 본문은');
     return toProblem(
       await request('/problems/custom', {
         method: 'POST',
@@ -397,6 +401,7 @@ export const api = {
     );
   },
   async saveAnswer(session, answer, { createNew = false, name } = {}) {
+    assertLength(answer, ANSWER_MAX_LENGTH, '답안은');
     const useExisting = !createNew && session.answerId;
     const payload = { user_answer: answer, status: 'draft', name: name?.trim() || null };
     const response = useExisting

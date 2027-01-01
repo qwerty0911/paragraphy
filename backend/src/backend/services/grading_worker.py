@@ -28,6 +28,7 @@ from uuid import UUID
 from agent.facade import GradingEvent, stream_grading
 from shared.schema.analysis import AnalysisRequest, AnalysisResult
 
+from backend.errors import GRADING_FAILED, UserFacingError, public_detail
 from backend.services import ai_usage
 from backend.services.grading import load_grading_request, save_grading_new_session
 from backend.services.grading_cache import cache_key, get_cache, is_cacheable
@@ -83,7 +84,7 @@ async def process(queue: GradingQueue, delivery: Delivery) -> None:
                 load_grading_request, UUID(job.session_id), UUID(job.answer_id)
             )
             if grading_request is None:
-                raise LookupError("답안을 찾을 수 없어요. 삭제됐을 수 있어요.")
+                raise UserFacingError("답안을 찾을 수 없어요. 삭제됐을 수 있어요.")
             cache = get_cache()
             key = cache_key(grading_request)
             try:
@@ -98,7 +99,7 @@ async def process(queue: GradingQueue, delivery: Delivery) -> None:
                     async with asyncio.timeout(job_timeout_seconds()):
                         result = await _grade(queue, job.job_id, grading_request)
                 except TimeoutError as exc:
-                    raise TimeoutError(
+                    raise UserFacingError(
                         "응답이 너무 오래 걸려 멈췄어요. 잠시 후 다시 시도해 주세요."
                     ) from exc
                 if result is not None and is_cacheable(result):
@@ -116,7 +117,7 @@ async def process(queue: GradingQueue, delivery: Delivery) -> None:
         await queue.publish(job.job_id, "result", saved.model_dump(mode="json"))
     except Exception as exc:
         logger.exception("채점 작업 실패 (job=%s)", job.job_id)
-        detail = f"채점에 실패했어요: {exc}"
+        detail = public_detail(exc, GRADING_FAILED)
         await queue.set_state(job.job_id, status="failed", error=detail[:500])
         await queue.publish(job.job_id, "error", {"status": 500, "detail": detail})
     await queue.ack(delivery)

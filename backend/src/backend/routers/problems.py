@@ -2,8 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
-from shared.schema.recommend import RecommendRequest, RecommendResult
-from shared.schema.rubric import RubricGenerationRequest
+from shared.schema.recommend import RecommendResult
 
 from backend.depends import (
     AnalysisResultDBDep,
@@ -22,10 +21,11 @@ from backend.schema.problem.input import (
     Criteria,
     CustomProblemCreate,
     ProblemCreate,
+    RecommendInput,
 )
 from backend.schema.problem.public import ProblemPublic
 from backend.schema.problem.response import ProblemPublicWithRubrics
-from backend.schema.rubric.input import RubricCreate, RubricDraft
+from backend.schema.rubric.input import RubricCreate, RubricDraft, RubricGenerationInput
 from backend.services.deletion import delete_session_cascade
 
 router = APIRouter(
@@ -49,7 +49,7 @@ def get_problem_list(
     dependencies=[ai_metered("rubric")],
 )
 async def generate_rubric(
-    request: RubricGenerationRequest,
+    request: RubricGenerationInput,
     user_id: UserUUIDDep,
     agent: RubricAgentDep,
 ):
@@ -66,7 +66,7 @@ async def generate_rubric(
     dependencies=[ai_metered("recommend")],
 )
 async def recommend_problems(
-    request: RecommendRequest,
+    request: RecommendInput,
     user_id: UserUUIDDep,
     agent: RecommendAgentDep,
 ):

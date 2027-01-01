@@ -197,7 +197,12 @@ class TutorChatAgent(TutorChatAgentProtocol):
             reply=result.reply,
             error=f"입력 검증에서 차단됨 ({result.block_reason})"
             if result.blocked
-            else result.error,
+            # 원래 오류는 chat_responder가 로그로 남긴다. 내부 정보가 섞일 수 있어 싣지 않는다.
+            else (
+                "답변을 만들지 못했어요. 잠시 후 다시 시도해 주세요."
+                if result.error
+                else None
+            ),
         )
 
 
