@@ -2,6 +2,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from backend.limits import ANSWER_MAX_LENGTH
 from backend.orm.models import Status, UserAnswerBase
 
 
@@ -10,13 +11,13 @@ class UserAnswerCreate(UserAnswerBase):
 
 
 class UpdateUserAnswerRequest(BaseModel):
-    user_answer: str
+    user_answer: str = Field(max_length=ANSWER_MAX_LENGTH)
     status: Status
     name: str | None = Field(default=None, max_length=50)
 
 
 class InsertUserAnswerRequest(BaseModel):
-    user_answer: str
+    user_answer: str = Field(max_length=ANSWER_MAX_LENGTH)
     status: Status
     name: str | None = Field(default=None, max_length=50)
 

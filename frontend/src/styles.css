@@ -40,13 +40,6 @@
   min-width: 0;
 }
 
-.error-banner-countdown {
-  flex: 0 0 auto;
-  color: #b15b5b;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
 .error-banner-progress {
   position: absolute;
   right: 1px;
@@ -73,41 +66,6 @@
   font-size: 12px;
 }
 
-.tutor-chat-fab {
-  position: fixed;
-  right: 34px;
-  bottom: 34px;
-  z-index: 20;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #3858a9, #1d2d5a);
-  box-shadow: 0 6px 16px rgba(29, 45, 90, 0.2);
-  color: #fff;
-  font-size: 18px;
-  opacity: 0.5;
-  cursor: pointer;
-  transition: width 180ms ease, height 180ms ease, right 180ms ease, bottom 180ms ease, opacity 180ms ease, box-shadow 180ms ease, transform 180ms ease, filter 180ms ease;
-}
-
-.tutor-chat-fab.is-active,
-.tutor-chat-fab:hover,
-.tutor-chat-fab:focus-visible {
-  right: 28px;
-  bottom: 28px;
-  width: 56px;
-  height: 56px;
-  box-shadow: 0 10px 26px rgba(29, 45, 90, 0.35);
-  font-size: 24px;
-  opacity: 1;
-}
-
-.tutor-chat-fab:hover,
-.tutor-chat-fab:focus-visible {
-  transform: translateY(-2px);
-  filter: brightness(1.08);
-}
 .tutor-chat-prompt {
   position: fixed;
   right: 28px;
@@ -132,7 +90,7 @@
   border-right: 1px solid #b9c8ea;
   border-bottom: 1px solid #b9c8ea;
   background: #fff;
-  content: "";
+  content: '';
   transform: rotate(45deg);
 }
 
@@ -275,16 +233,6 @@
   }
   .topbar-meta {
     display: none;
-  }
-  .tutor-chat-fab {
-    right: 24px;
-    bottom: 24px;
-  }
-  .tutor-chat-fab.is-active,
-  .tutor-chat-fab:hover,
-  .tutor-chat-fab:focus-visible {
-    right: 18px;
-    bottom: 18px;
   }
   .tutor-chat-prompt {
     right: 18px;

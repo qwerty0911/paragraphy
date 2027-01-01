@@ -1,41 +1,52 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client';
+import EmptyState from '../components/EmptyState';
+import ListSkeleton from '../components/ListSkeleton';
 import { scoreLevel } from '../utils/score';
-
-const labels = {
-  claim: '주장',
-  evidence_relevance: '이유·근거의 적절성',
-  evidence_sufficiency: '이유·근거의 충분성',
-  counterargument: '다른 입장에 대한 고려',
-  passage_summary: '지문 요약',
-};
+import { skillLabel, weakestSkill } from '../utils/skills';
 
 export default function WeeklyReportDetailPage({ user, onRefreshProblems, onGenerateProblem }) {
   const { reportId } = useParams();
   const navigate = useNavigate();
   const [report, setReport] = useState(null);
-  const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [problemError, setProblemError] = useState('');
   const [recipientEmail, setRecipientEmail] = useState('');
   const [mailStatus, setMailStatus] = useState('');
   const [sendingEmail, setSendingEmail] = useState(false);
   const [generatingProblem, setGeneratingProblem] = useState(false);
 
-  useEffect(() => {
-    if (!user) return;
+  const loadReport = useCallback(() => {
+    setLoadError('');
     api
       .getSkillReport(reportId)
       .then(setReport)
-      .catch((err) => setError(err.message));
-  }, [user, reportId]);
+      .catch((err) => setLoadError(err.message));
+  }, [reportId]);
 
-  if (error) return <div className="panel-empty">{error}</div>;
-  if (!report) return <div className="panel-empty">주간 리포트를 불러오는 중입니다.</div>;
+  useEffect(() => {
+    if (!user) return;
+    loadReport();
+    // 등록해 둔 이메일이 있으면 채워 둔다. 없거나 실패하면 직접 입력하면 된다.
+    api
+      .getMyProfile()
+      .then((profile) => setRecipientEmail((current) => current || (profile.email ?? '')))
+      .catch(() => {});
+  }, [user, loadReport]);
 
-  const weakest = report.skill_scores.reduce(
-    (low, score) => (!low || score.score < low.score ? score : low),
-    null,
-  );
+  if (loadError)
+    return (
+      <EmptyState
+        title="주간 리포트를 불러오지 못했어요"
+        description={loadError}
+        actionLabel="다시 시도"
+        onAction={loadReport}
+      />
+    );
+  if (!report) return <ListSkeleton />;
+
+  const weakest = weakestSkill(report.skill_scores);
   const start = new Date(report.period_start);
   const end = new Date(report.period_end);
   const sendEmail = async (event) => {
@@ -52,13 +63,14 @@ export default function WeeklyReportDetailPage({ user, onRefreshProblems, onGene
     }
   };
   const generateProblem = async () => {
+    setProblemError('');
     setGeneratingProblem(true);
     try {
       await onGenerateProblem(report.id);
       await onRefreshProblems();
       navigate('/problems');
     } catch (err) {
-      setError(err.message || '맞춤 문제 생성에 실패했습니다.');
+      setProblemError(err.message || '맞춤 문제 생성에 실패했습니다.');
     } finally {
       setGeneratingProblem(false);
     }
@@ -90,7 +102,7 @@ export default function WeeklyReportDetailPage({ user, onRefreshProblems, onGene
               placeholder="you@example.com"
               required
             />
-            <button className="primary-btn" type="submit" disabled={sendingEmail}>
+            <button className="ghost-btn" type="submit" disabled={sendingEmail}>
               {sendingEmail ? '전송 요청 중...' : '메일로 보내기'}
             </button>
           </div>
@@ -108,7 +120,7 @@ export default function WeeklyReportDetailPage({ user, onRefreshProblems, onGene
                 <li key={score.key} className={weak ? 'weak' : ''}>
                   <div className="criteria-row">
                     <span>
-                      {labels[score.key] ?? score.key}
+                      {skillLabel(score.key)}
                       {weak && <span className="weak-flag">보완 필요</span>}
                     </span>
                     <strong className={`level-${level}`}>{score.score} / 5</strong>
@@ -124,9 +136,14 @@ export default function WeeklyReportDetailPage({ user, onRefreshProblems, onGene
         <section className="weekly-problem-cta">
           <span className="weekly-cta-eyebrow">이번 주 가장 약한 역량</span>
           <strong className="weekly-cta-title">
-            {weakest ? (labels[weakest.key] ?? weakest.key) : '취약 영역'}
+            {weakest ? skillLabel(weakest.key) : '취약 영역'}
           </strong>
           <p>{weakest?.improvement || '가장 낮은 역량을 집중적으로 연습할 새 문제를 만들어요.'}</p>
+          {problemError && (
+            <p className="weekly-cta-error" role="alert">
+              {problemError}
+            </p>
+          )}
           <button type="button" onClick={generateProblem} disabled={generatingProblem}>
             {generatingProblem ? '문제 만드는 중...' : '이 역량 연습 문제 만들기'}
           </button>
@@ -136,7 +153,7 @@ export default function WeeklyReportDetailPage({ user, onRefreshProblems, onGene
         {report.skill_scores.map((score) => (
           <article className="skill-score-card" key={score.key}>
             <div className="skill-score-card-head">
-              <span>{labels[score.key] ?? score.key}</span>
+              <span>{skillLabel(score.key)}</span>
               <strong>
                 {score.score}
                 <small>/5</small>

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import CustomProblemForm from '../components/CustomProblemForm';
 import ProblemPicker from '../components/ProblemPicker';
+import { latestDraft } from '../utils/drafts';
 import { formatCreatedAt } from '../utils/formatters';
 
 // 가장 최근에 쓰다 만(채점 전) 답안이 있는 세션을 찾는다.
@@ -30,6 +31,7 @@ function bestScoresByProblem(sessions) {
 }
 
 export default function ProblemsPage({
+  user,
   problems,
   sessions = [],
   onRefresh,
@@ -41,7 +43,30 @@ export default function ProblemsPage({
 }) {
   const [tab, setTab] = useState('pick');
   const navigate = useNavigate();
-  const draft = useMemo(() => findDraftSession(sessions), [sessions]);
+  const draft = useMemo(() => {
+    // 저장하지 않고 나온 글이 있으면 그것부터, 없으면 임시 저장한 답안을 이어 쓰게 한다.
+    const unsaved = latestDraft(user?.identifier);
+    if (unsaved) {
+      return {
+        label: '저장하지 않은 답안',
+        title: unsaved.title,
+        length: unsaved.answer.trim().length,
+        time: unsaved.savedAt,
+        to: unsaved.path,
+        state: unsaved.state,
+      };
+    }
+    const saved = findDraftSession(sessions);
+    return (
+      saved && {
+        label: '작성 중인 답안',
+        title: saved.problem.title,
+        length: saved.answer.trim().length,
+        time: saved.answerCreatedAt,
+        to: `/sessions/${saved.id}`,
+      }
+    );
+  }, [sessions, user?.identifier]);
   const bestScores = useMemo(() => bestScoresByProblem(sessions), [sessions]);
   const selectProblem = async (problem) => {
     const session = await onSelect(problem);
@@ -64,13 +89,13 @@ export default function ProblemsPage({
         <button
           type="button"
           className="resume-banner"
-          onClick={() => navigate(`/sessions/${draft.id}`)}
+          onClick={() => navigate(draft.to, { state: draft.state })}
         >
           <span className="resume-banner-copy">
-            <span className="resume-banner-eyebrow">작성 중인 답안</span>
+            <span className="resume-banner-eyebrow">{draft.label}</span>
             <span className="resume-banner-title">
-              {draft.problem.title} · {draft.answer.trim().length}자
-              {draft.answerCreatedAt ? ` · ${formatCreatedAt(draft.answerCreatedAt)}` : ''}
+              {draft.title} · {draft.length}자
+              {draft.time ? ` · ${formatCreatedAt(draft.time)}` : ''}
             </span>
           </span>
           <span className="resume-banner-action">이어 쓰기</span>

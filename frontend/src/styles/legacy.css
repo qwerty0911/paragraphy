@@ -2221,24 +2221,6 @@ textarea {
     font-size: 12px;
 }
 
-.weekly-report-score-preview {
-    display: flex;
-    gap: 6px;
-    margin: 16px 0 12px;
-}
-
-.weekly-report-score-preview span {
-    display: grid;
-    width: 28px;
-    height: 28px;
-    place-items: center;
-    border-radius: 50%;
-    background: #eef2ff;
-    color: var(--brand);
-    font-size: 12px;
-    font-weight: 800;
-}
-
 .weekly-report-card p {
     display: -webkit-box;
     margin: 0 0 14px;

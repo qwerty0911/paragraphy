@@ -55,7 +55,7 @@ export default function ScoreCard({ result, previousResult = null }) {
             <span className="badge">첫 채점</span>
           ) : (
             <span className={`badge ${delta > 0 ? 'badge-up' : delta < 0 ? 'badge-down' : ''}`}>
-              이전 답안보다 {formatDelta(delta)}점
+              {delta === 0 ? '이전 답안과 같은 점수' : `이전 답안보다 ${formatDelta(delta)}점`}
             </span>
           )}
           {rankingLoading && <span className="score-summary-sub">순위 계산 중</span>}

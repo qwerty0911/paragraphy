@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import Brand from './Brand';
 
 // 24px 선 아이콘 (장식용이라 스크린리더에서는 숨긴다)
@@ -35,7 +35,18 @@ const items = [
 // 관리자 메뉴는 /auth/me가 is_admin=true일 때만 보인다(실제 권한은 백엔드가 검사).
 const adminItem = ['/admin', '운영 모니터링', 'admin'];
 
-export default function Sidebar({ isOpen = false, onNavigate, user, isAdmin = false, onLogout }) {
+export default function Sidebar({
+  isOpen = false,
+  onNavigate,
+  user,
+  isAdmin = false,
+  onLogout,
+  onLogin,
+}) {
+  const { pathname } = useLocation();
+  // 답안 작성 화면(/sessions)은 문제 선택에서 이어지는 화면이다.
+  const isActive = (path) =>
+    pathname.startsWith(path) || (path === '/problems' && pathname.startsWith('/sessions/'));
   const menu = isAdmin ? [...items, adminItem] : items;
   return (
     <nav className={`sidebar ${isOpen ? 'is-open' : ''}`} aria-label="주요 메뉴">
@@ -45,29 +56,44 @@ export default function Sidebar({ isOpen = false, onNavigate, user, isAdmin = fa
       <ul className="sidebar-menu">
         {menu.map(([path, label, icon]) => (
           <li key={path}>
-            <NavLink
+            <Link
               to={path}
-              end={path === '/problems'}
               onClick={onNavigate}
-              className={({ isActive }) => `sidebar-item ${isActive ? 'active' : ''}`}
+              className={`sidebar-item ${isActive(path) ? 'active' : ''}`}
+              aria-current={isActive(path) ? 'page' : undefined}
             >
               <svg className="sidebar-icon" viewBox="0 0 24 24" aria-hidden="true">
                 {icons[icon]}
               </svg>
               {label}
-            </NavLink>
+            </Link>
           </li>
         ))}
       </ul>
       {user && (
         <div className="sidebar-user">
-          <div className="sidebar-user-name">{user.isGuest ? '게스트' : user.identifier}</div>
-          <div className="sidebar-user-sub">
-            {user.isGuest ? 'AI 채점은 하루 이용 횟수가 정해져 있어요' : 'Google 계정으로 로그인됨'}
-          </div>
-          <button type="button" className="ghost-btn full-width" onClick={onLogout}>
-            로그아웃
-          </button>
+          {user.isGuest ? (
+            <>
+              <div className="sidebar-user-name">
+                게스트 <span className="sidebar-user-badge">로그인 전</span>
+              </div>
+              <div className="sidebar-user-sub">
+                Google로 로그인하면 답안과 채점 기록이 계속 저장돼요
+              </div>
+              {/* 게스트는 로그아웃 대신 로그인으로 넘어간다. 로그인하면 게스트 세션은 새 토큰으로 바뀐다. */}
+              <button type="button" className="primary-btn full-width" onClick={onLogin}>
+                로그인
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="sidebar-user-name">{user.identifier}</div>
+              <div className="sidebar-user-sub">Google 계정으로 로그인됨</div>
+              <button type="button" className="ghost-btn full-width" onClick={onLogout}>
+                로그아웃
+              </button>
+            </>
+          )}
         </div>
       )}
     </nav>

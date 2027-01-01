@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import useDialog from '../hooks/useDialog';
 import RubricItems from './RubricItems';
 
 function copyRubricItems(rubric) {
@@ -6,6 +7,7 @@ function copyRubricItems(rubric) {
 }
 
 export default function RubricModal({ rubric, onClose, readOnly }) {
+  const dialogRef = useDialog(onClose);
   const [items, setItems] = useState(() => copyRubricItems(rubric));
 
   useEffect(() => {
@@ -15,7 +17,14 @@ export default function RubricModal({ rubric, onClose, readOnly }) {
   return (
     <div className="rubric-modal">
       <div className="rubric-modal-backdrop" onClick={onClose} />
-      <div className="rubric-modal-card">
+      <div
+        ref={dialogRef}
+        className="rubric-modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="채점 기준"
+        tabIndex={-1}
+      >
         <div className="rubric-modal-header">
           <div className="label-title">채점 기준</div>
           <button className="ghost-btn" onClick={onClose}>

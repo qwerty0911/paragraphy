@@ -1,11 +1,22 @@
 import { useState } from 'react';
+import useDialog from '../hooks/useDialog';
+import { useConfirm } from './ConfirmDialog';
 
 export default function MyProblemsModal({ problems, onSelect, onDelete, onClose }) {
+  const dialogRef = useDialog(onClose);
+  const confirm = useConfirm();
   const [deletingId, setDeletingId] = useState(null);
 
   const removeProblem = async (event, problem) => {
     event.stopPropagation();
-    if (!window.confirm('이 문제를 삭제할까요? 이 문제로 작성한 답안과 채점 결과도 함께 삭제됩니다.')) return;
+    if (
+      !(await confirm({
+        title: '이 문제를 삭제할까요?',
+        description: `‘${problem.title}’로 쓴 답안과 채점 결과도 함께 삭제되고, 되돌릴 수 없어요.`,
+        confirmLabel: '문제 삭제',
+      }))
+    )
+      return;
     setDeletingId(problem.id);
     try {
       await onDelete(problem.id);
@@ -17,7 +28,14 @@ export default function MyProblemsModal({ problems, onSelect, onDelete, onClose 
   return (
     <div className="rubric-modal">
       <div className="rubric-modal-backdrop" onClick={onClose} />
-      <div className="rubric-modal-card">
+      <div
+        ref={dialogRef}
+        className="rubric-modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="직접 입력한 문제 목록"
+        tabIndex={-1}
+      >
         <div className="rubric-modal-header">
           <div className="label-title">직접 입력한 문제 목록</div>
           <button className="ghost-btn" onClick={onClose}>

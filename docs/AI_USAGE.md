@@ -65,7 +65,11 @@ flowchart LR
 | `MEMBER_AI_DAILY_LIMIT` | 100 | Google 로그인 사용자 하루 AI 요청 수 |
 | `MEMBER_AI_DAILY_TOKEN_LIMIT` | 2000000 | Google 로그인 사용자 하루 토큰 |
 
-토큰 한도는 요청 시작 시점의 누적으로 판단하므로, 마지막 요청 하나만큼은 넘칠 수 있다.
+토큰 한도는 끝난 요청의 누적으로 판단하므로, 그 순간 진행 중이거나 대기 중인 요청만큼은 넘칠 수 있다.
+그래서 요청 하나가 쓸 수 있는 양을 입력 길이로 막는다 (`backend/src/backend/limits.py`): 답안 10,000자,
+문제 본문 20,000자, 튜터 질문 2,000자 등. 화면 안내용 값은 `frontend/src/utils/limits.js`에 있다.
+
+요청 수는 사용자 행을 잠근 채 세고 넣는다(`lock_user`). 동시에 여러 번 눌러도 한도를 넘지 않는다.
 
 ## 조회
 

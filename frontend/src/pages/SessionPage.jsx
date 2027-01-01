@@ -11,6 +11,7 @@ export default function SessionPage({
   onGrade,
   onRename,
   onNewAnswerStateChange,
+  gradingBusy,
 }) {
   const { sessionId } = useParams();
   const location = useLocation();
@@ -24,6 +25,8 @@ export default function SessionPage({
   if (!isCurrentSession) return <SessionLoading error={loadError} onRetry={loadCurrentSession} />;
   return (
     <Workbench
+      userId={user?.identifier}
+      gradingBusy={gradingBusy}
       problem={session.problem}
       session={session}
       onSave={onSave}

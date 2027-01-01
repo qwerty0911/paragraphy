@@ -1,7 +1,8 @@
 import EmptyState from './EmptyState';
+import ListSkeleton from './ListSkeleton';
 
 export default function SessionLoading({ error, onRetry }) {
-  if (!error) return <div className="panel-empty">세션을 불러오는 중입니다.</div>;
+  if (!error) return <ListSkeleton />;
   return (
     <EmptyState
       title="답안을 불러오지 못했어요"
